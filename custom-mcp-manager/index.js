@@ -19,7 +19,10 @@ const ServerEntrySchema = z.object({
   env: z.dict(String).default({}),
   cwd: z.string().default(''),
   enabled: z.boolean().default(true),
-  startupTimeoutMs: z.number().min(1).default(30000),
+  // Deliberately without a default: the manager leaves the whole-attempt budget
+  // unset, and imposing one here would time out servers whose initial tool sync
+  // is merely slow.
+  startupTimeoutMs: z.number().min(1),
 })
 
 export const Config = z.object({
@@ -34,11 +37,24 @@ export const inject = ['mcpManager']
  * objects; a frozen `headers` map from the volatile snapshot would throw
  * "Cannot assign to read only property". A JSON round-trip also drops
  * `undefined` members so the manager's defaults apply.
+ *
+ * Empty fields are dropped too: the plugin's schema fills every transport's
+ * members, so a Streamable HTTP entry would otherwise carry `command: ''`,
+ * `args: []`, `cwd: ''` into the manager's cross-transport validation.
  * @param entry - one server config entry.
- * @returns a plain, writable copy.
+ * @returns a plain, writable copy holding only the fields the user set.
  */
-function detach(entry) {
-  return JSON.parse(JSON.stringify(entry))
+export function detach(entry) {
+  const copy = JSON.parse(JSON.stringify(entry))
+  for (const key of Object.keys(copy)) {
+    const value = copy[key]
+    const empty = value === undefined
+      || value === ''
+      || (Array.isArray(value) && value.length === 0)
+      || (value !== null && typeof value === 'object' && Object.keys(value).length === 0)
+    if (empty) delete copy[key]
+  }
+  return copy
 }
 
 export function apply(ctx, config) {

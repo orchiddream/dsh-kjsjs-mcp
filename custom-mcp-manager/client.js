@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
       cancel: 'Cancel',
       saving: 'Saving…',
       testing: 'Testing…',
+      restarting: 'Restarting…',
       noServers: 'No MCP servers yet. Paste a config to add one.',
       confirmRemove: 'Remove this server?',
       statusConnected: 'Connected',
@@ -84,6 +85,7 @@ window.__ModuleLoader__.load({
       cancel: '取消',
       saving: '保存中…',
       testing: '测试中…',
+      restarting: '重启中…',
       noServers: '还没有 MCP 服务器。粘贴一段配置即可添加。',
       confirmRemove: '删除这台服务器？',
       statusConnected: '已连接',
@@ -673,6 +675,16 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         } finally { setBusy(null); }
       }
 
+      async function doRestart(name) {
+        setBusy('restart:' + name);
+        try {
+          await ops.restart(name);
+          await refetch();
+        } catch (e) {
+          showError(e);
+        } finally { setBusy(null); }
+      }
+
       function openEdit(name) {
         const entry = config.servers[name] || {};
         setDraft({
@@ -811,6 +823,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           ),
           h('span', { className: 'cmm-rowActions' },
             h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', disabled: busy === ('probe:' + name), onClick: () => doProbe(name) }, busy === ('probe:' + name) ? t('testing') : t('test')),
+            h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', disabled: busy === ('restart:' + name), onClick: () => doRestart(name) }, busy === ('restart:' + name) ? t('restarting') : t('restart')),
             h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: () => openEdit(name) }, t('edit')),
             h(Toggle, { checked: enabled, disabled: busy === ('toggle:' + name), onChange: v => doToggle(name, v) }),
           ),
