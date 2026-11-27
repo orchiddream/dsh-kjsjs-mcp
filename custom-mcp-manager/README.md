@@ -32,10 +32,14 @@ mapped to the transport (`http` → streamable HTTP, `stdio` keeps its command),
 unknown fields such as `toolCallTimeoutMs` and `reconnect` are kept, and the
 name field is a display name: leave it empty to use the key from the pasted JSON.
 
-Expand a server row (the ▸, or its tool count) to list the tools it advertises.
-The list comes from a probe, which connects, reads the tool names and closes
-without registering anything, so it never disturbs a live connection. These are
-the server's raw tool names; the model sees them as `mcp__<name>__<tool>`.
+Expand a server row (the ▸, or its tool count) to list the tools it advertises,
+each with its description. The manager Remote carries tool names only, so the
+panel reads `/dsh-kjsjs-mcp/tools?server=<name>` — a read-only route this bundle
+registers, answered for loopback clients only — which asks the endpoint for
+`tools/list` itself. Results are cached for a minute and dropped when the live
+connection's tool count changes, so expanding is cheap and **Refresh** re-reads
+during use. A server whose headers use `${credential:...}` templates, or a page
+that cannot reach the route, falls back to a probe with names only.
 
 ## Scope and limitations
 

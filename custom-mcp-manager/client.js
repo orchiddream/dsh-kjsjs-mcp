@@ -62,6 +62,7 @@ window.__ModuleLoader__.load({
       toolsEmpty: 'This server advertises no tools.',
       toolsTruncated: 'The server advertises more tools than are shown.',
       refreshTools: 'Refresh',
+      toolsCached: 'cached at',
       toolsRaw: 'Raw tool names; the model sees them as mcp__<name>__<tool>.',
     };
 
@@ -120,6 +121,7 @@ window.__ModuleLoader__.load({
       toolsEmpty: '该服务器没有提供工具。',
       toolsTruncated: '该服务器的工具多于显示数量。',
       refreshTools: '刷新',
+      toolsCached: '缓存于',
       toolsRaw: '以上为原始工具名，模型看到的是 mcp__<名称>__<工具>。',
     };
 
@@ -190,6 +192,10 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 .cmm-toolsNote--error{color:var(--dsw-alias-state-error-primary)}
 .cmm-toolList{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
 .cmm-tool{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:16px;padding:1px 7px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-secondary)}
+.cmm-toolDefs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.cmm-toolDef{display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:var(--dsw-radius-sm);background:var(--dsw-alias-bg-layer-1)}
+.cmm-toolName{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:16px;color:var(--dsw-alias-label-primary)}
+.cmm-toolDesc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 @media (prefers-reduced-motion:reduce){.cmm-switch,.cmm-switchThumb{transition:none}}
 `;
 
@@ -204,6 +210,10 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
     }
 
     const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+
+    /** Host route that serves tool names with descriptions; see index.js. */
+    const TOOLS_ROUTE = '/dsh-kjsjs-mcp/tools';
+
     const AVATAR_COLORS = ['#f56a00', '#7265e6', '#ffbf00', '#00a2ae', '#1890ff', '#52c41a', '#eb2f96', '#722ed1', '#fa541c', '#13c2c2'];
 
     function avatarColor(name) {
@@ -283,6 +293,22 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         async restart(name) {
           const r = resultOf(await mcp.restart(name));
           if (!r.ok) throw new Error((r.error && r.error.message) || 'restart failed');
+        },
+        /**
+         * Tool names with descriptions, from the plugin's own Host route. The
+         * manager Remote carries names only, so this is the only way the page
+         * can show what a tool does. Throws when the route is unreachable (for
+         * example an Electron file:// page), and the caller falls back to probe.
+         */
+        async catalog(server) {
+          const res = await fetch(TOOLS_ROUTE + '?server=' + encodeURIComponent(server), {
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+          });
+          if (!res.ok) throw new Error('catalog HTTP ' + res.status);
+          const data = await res.json();
+          if (!data || !Array.isArray(data.tools)) throw new Error('catalog payload');
+          return data.tools;
         },
         watch(onList, onError) {
           const ac = new AbortController();
@@ -731,15 +757,44 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         }
       }
 
+      // A changed tool count means the server relisted its tools, so the cache is
+      // stale: drop it and let the panel re-read during use.
+      useEffect(() => {
+        setToolCache(prev => {
+          let changed = false;
+          const next = { ...prev };
+          for (const name of Object.keys(prev)) {
+            const view = views.find(entry => entry.name === name);
+            if (!view || !view.status || view.status.state !== 'connected') continue;
+            const cached = prev[name];
+            const known = cached.tools ? cached.tools.length : (cached.names ? cached.names.length : null);
+            if (known !== null && known !== view.status.toolCount) {
+              delete next[name];
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }, [views]);
+
       const names = Object.keys(config.servers || {});
 
       /**
-       * List one server's tools. `probe` connects, reads the advertised tool
-       * names and closes without registering anything, so this never disturbs a
-       * live connection; names are the only tool detail the Remote exposes.
+       * List one server's tools with descriptions. The Host route reads the tool
+       * registry, which is the only place a description exists; when that route
+       * is unreachable (an Electron page over file://), fall back to a probe,
+       * which returns names only. A probe connects, lists and closes without
+       * registering anything, so it never disturbs a live connection.
        */
       async function loadTools(name) {
         setToolCache(prev => ({ ...prev, [name]: { loading: true } }));
+        try {
+          const tools = await ops.catalog(name);
+          setToolCache(prev => ({ ...prev, [name]: { tools, at: Date.now() } }));
+          return;
+        } catch {
+          // Fall through to the Remote, which can still list the tool names.
+        }
         try {
           const res = await ops.probe(name);
           setToolCache(prev => ({
@@ -750,6 +805,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
                   truncated: !!res.truncated,
                   serverInfo: res.serverInfo,
                   durationMs: res.durationMs,
+                  at: Date.now(),
                 }
               : { error: (res && res.message) || t('probeFail') },
           }));
@@ -766,8 +822,9 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 
       function toolPanel(name) {
         const tools = toolCache[name];
-        const footer = h('div', null,
+        const footer = h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
           h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: () => loadTools(name) }, t('refreshTools')),
+          tools && tools.at ? h('span', { className: 'cmm-toolsNote' }, t('toolsCached') + ' ' + new Date(tools.at).toLocaleTimeString()) : null,
         );
         if (!tools || tools.loading) {
           return h('div', { className: 'cmm-tools' }, h('p', { className: 'cmm-toolsNote' }, t('toolsLoading')));
@@ -775,6 +832,20 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         if (tools.error) {
           return h('div', { className: 'cmm-tools' },
             h('p', { className: 'cmm-toolsNote cmm-toolsNote--error' }, tools.error),
+            footer,
+          );
+        }
+        // Described tools from the Host route, or bare names from a probe.
+        if (tools.tools) {
+          return h('div', { className: 'cmm-tools' },
+            h('p', { className: 'cmm-toolsNote' }, tools.tools.length + ' ' + t('tools')),
+            tools.tools.length > 0
+              ? h('ul', { className: 'cmm-toolDefs' }, tools.tools.map(tool => h('li', { key: tool.name, className: 'cmm-toolDef' },
+                  h('code', { className: 'cmm-toolName' }, tool.name),
+                  tool.description ? h('span', { className: 'cmm-toolDesc' }, tool.description) : null,
+                )))
+              : h('p', { className: 'cmm-toolsNote' }, t('toolsEmpty')),
+            h('p', { className: 'cmm-toolsNote' }, t('toolsRaw')),
             footer,
           );
         }
