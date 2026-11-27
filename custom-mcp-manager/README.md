@@ -26,6 +26,17 @@ Headers are entered one per line as `Header: value`. Secret values can reference
 the credentials provider instead of being stored in plain text, e.g.
 `Authorization: Bearer ${credential:MY_TOKEN}`.
 
+**Edit JSON** accepts a config pasted straight from an MCP page — either the
+`{ "mcpServers": { "<name>": { … } } }` envelope or a single entry. `type` is
+mapped to the transport (`http` → streamable HTTP, `stdio` keeps its command),
+unknown fields such as `toolCallTimeoutMs` and `reconnect` are kept, and the
+name field is a display name: leave it empty to use the key from the pasted JSON.
+
+Expand a server row (the ▸, or its tool count) to list the tools it advertises.
+The list comes from a probe, which connects, reads the tool names and closes
+without registering anything, so it never disturbs a live connection. These are
+the server's raw tool names; the model sees them as `mcp__<name>__<tool>`.
+
 ## Scope and limitations
 
 - Streamable HTTP transport only (the entry shape keeps a `transport` field for

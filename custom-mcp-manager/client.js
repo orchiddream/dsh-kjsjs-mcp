@@ -42,6 +42,8 @@ window.__ModuleLoader__.load({
       loadError: 'Failed to load MCP settings',
       invalidName: 'Name must be 1–32 characters of A–Z a–z 0–9 _ -',
       invalidUrl: 'A URL is required',
+      sseUnsupported: 'SSE transport is not supported yet. Use the streamable HTTP URL instead.',
+      pickServer: 'The JSON holds several servers; name the one to edit',
       jsonMode: 'Edit JSON',
       formMode: 'Back to form',
       jsonHint: 'Paste the full server entry as JSON. Extra fields such as startupTimeoutMs, toolCallTimeoutMs, and reconnect are supported.',
@@ -55,6 +57,11 @@ window.__ModuleLoader__.load({
       editTitle: 'Edit server',
       importInvalid: 'Invalid config: check the JSON and each server entry.',
       imported: 'Imported',
+      toolsLoading: 'Listing tools…',
+      toolsEmpty: 'This server advertises no tools.',
+      toolsTruncated: 'The server advertises more tools than are shown.',
+      refreshTools: 'Refresh',
+      toolsRaw: 'Raw tool names; the model sees them as mcp__<name>__<tool>.',
     };
 
     const zh = {
@@ -92,6 +99,8 @@ window.__ModuleLoader__.load({
       loadError: '加载 MCP 设置失败',
       invalidName: '名称需为 1–32 位 A–Z a–z 0–9 _ -',
       invalidUrl: '需要填写地址',
+      sseUnsupported: '暂不支持 SSE 传输，请改用 streamable HTTP 地址。',
+      pickServer: '这段 JSON 里有多台服务器，请指明要编辑哪一台',
       jsonMode: '编辑 JSON',
       formMode: '返回表单',
       jsonHint: '粘贴完整服务器配置 JSON。支持额外字段（startupTimeoutMs、toolCallTimeoutMs、reconnect…）。',
@@ -105,6 +114,11 @@ window.__ModuleLoader__.load({
       editTitle: '编辑服务器',
       importInvalid: '配置无效：请检查 JSON 和每台服务器的字段。',
       imported: '已导入',
+      toolsLoading: '正在列出工具…',
+      toolsEmpty: '该服务器没有提供工具。',
+      toolsTruncated: '该服务器的工具多于显示数量。',
+      refreshTools: '刷新',
+      toolsRaw: '以上为原始工具名，模型看到的是 mcp__<名称>__<工具>。',
     };
 
     const CSS = `
@@ -116,7 +130,7 @@ window.__ModuleLoader__.load({
 .cmm-msg--ok{color:var(--dsw-alias-state-success-primary)}
 .cmm-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
 .cmm-empty{border:1px dashed var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg);padding:16px;font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);text-align:center}
-.cmm-row{border:.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:10px 14px;display:flex;align-items:center;gap:12px}
+.cmm-row{border:.5px solid var(--dsw-alias-settings-card-stroke);background:var(--dsw-alias-settings-card-fill);border-radius:var(--dsw-radius-xl);padding:10px 14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .cmm-avatar{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:var(--dsw-radius-sm);color:#fff;font-size:13px;font-weight:600;line-height:1}
 .cmm-rowMain{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .cmm-rowTitle{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
@@ -127,6 +141,8 @@ window.__ModuleLoader__.load({
 .cmm-pill--warn{color:var(--dsw-alias-state-warn-primary);border-color:var(--dsw-alias-state-warn-primary)}
 .cmm-pill--error{color:var(--dsw-alias-state-error-primary);border-color:var(--dsw-alias-state-error-primary)}
 .cmm-pill--idle{color:var(--dsw-alias-label-tertiary)}
+.cmm-pill--action{cursor:pointer}
+@media (hover:hover){.cmm-pill--action:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-secondary)}}
 .cmm-rowActions{display:inline-flex;align-items:center;gap:4px;flex:none}
 .cmm-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;border:none;border-radius:var(--dsw-radius-sm);font:inherit;cursor:pointer;background:transparent;color:var(--dsw-alias-label-primary)}
 .cmm-btn--secondary{height:28px;padding:0 10px;font-size:12px;line-height:18px;border:.5px solid var(--dsw-alias-border-l3)}
@@ -165,6 +181,13 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 .cmm-modalFooter{display:flex;align-items:center;gap:8px;padding:12px 18px;border-top:.5px solid var(--dsw-alias-border-l2)}
 .cmm-spacer{flex:1}
 .cmm-warn{font-size:12px;line-height:18px;color:var(--dsw-alias-state-warn-primary)}
+.cmm-disclosure{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;padding:0;border:none;border-radius:var(--dsw-radius-xs);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:10px;line-height:1;cursor:pointer}
+@media (hover:hover){.cmm-disclosure:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}}
+.cmm-tools{flex-basis:100%;margin-top:8px;padding-top:8px;border-top:.5px solid var(--dsw-alias-border-l2);display:flex;flex-direction:column;gap:6px}
+.cmm-toolsNote{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
+.cmm-toolsNote--error{color:var(--dsw-alias-state-error-primary)}
+.cmm-toolList{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.cmm-tool{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:11px;line-height:16px;padding:1px 7px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xs);color:var(--dsw-alias-label-secondary)}
 @media (prefers-reduced-motion:reduce){.cmm-switch,.cmm-switchThumb{transition:none}}
 `;
 
@@ -275,22 +298,103 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       };
     }
 
+    /** Transport names accepted from pasted configs, keyed by the "type" they use. */
+    const TRANSPORTS = {
+      http: 'streamable-http',
+      'streamable-http': 'streamable-http',
+      streamablehttp: 'streamable-http',
+      'streamable_http': 'streamable-http',
+      stdio: 'stdio',
+    };
+
+    /**
+     * Split a pasted config into a server map. Accepts the standard
+     * `{ "mcpServers": { "<name>": {...} } }` envelope (also `servers`), or one
+     * flat entry, so a config copied from an MCP page pastes as-is.
+     * @param parsed - parsed JSON value.
+     * @returns an object with `map` when the config is keyed, else `flat`.
+     */
+    function splitServers(parsed, t) {
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('jsonInvalid'));
+      for (const key of ['mcpServers', 'servers']) {
+        const value = parsed[key];
+        if (value && typeof value === 'object' && !Array.isArray(value)) return { map: value };
+      }
+      return { flat: parsed };
+    }
+
+    /**
+     * Pick the one entry a single-server editor can hold, plus the name to file
+     * it under. The name field is a display name: when it is empty, the key from
+     * the pasted JSON wins; an explicit name always overrides.
+     */
+    function resolveSource(draft, t) {
+      let parsed;
+      try {
+        parsed = JSON.parse(draft.jsonText || '{}');
+      } catch (e) {
+        throw new Error(t('jsonInvalid') + ': ' + ((e && e.message) || e));
+      }
+      const split = splitServers(parsed, t);
+      const typed = (draft.name || '').trim();
+      if (split.flat) {
+        return { name: typed || (split.flat.name || '').toString().trim(), raw: split.flat };
+      }
+      const keys = Object.keys(split.map);
+      if (keys.length === 0) throw new Error(t('importInvalid'));
+      if (typed && keys.includes(typed)) return { name: typed, raw: split.map[typed] };
+      if (keys.length === 1) return { name: typed || keys[0], raw: split.map[keys[0]] };
+      throw new Error(t('pickServer') + ': ' + keys.join(', '));
+    }
+
+    /**
+     * Normalize one entry: derive the transport from `type`/`transport`, coerce
+     * header values to strings, and keep every other field (startupTimeoutMs,
+     * toolCallTimeoutMs, reconnect, …) so nothing pasted is silently dropped.
+     */
+    function normalizeEntry(source, t) {
+      if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error(t('importInvalid'));
+      const entry = { ...source };
+      const url = (entry.url || '').toString().trim();
+      const command = (entry.command || '').toString().trim();
+      const declared = (entry.type || entry.transport || '').toString().trim().toLowerCase();
+      if (command) entry.transport = 'stdio';
+      else if (!url) throw new Error(t('invalidUrl'));
+      else if (declared === 'sse') throw new Error(t('sseUnsupported'));
+      else entry.transport = TRANSPORTS[declared] || 'streamable-http';
+      delete entry.type;
+      delete entry.name;
+      if (url) entry.url = url;
+      if (entry.headers && typeof entry.headers === 'object' && !Array.isArray(entry.headers)) {
+        const headers = {};
+        for (const key of Object.keys(entry.headers)) {
+          const name = unwrapQuotes(key);
+          if (name) headers[name] = unwrapQuotes(entry.headers[key]);
+        }
+        entry.headers = headers;
+      } else {
+        delete entry.headers;
+      }
+      if (entry.enabled === undefined) entry.enabled = true;
+      else entry.enabled = entry.enabled !== false;
+      return entry;
+    }
+
+    /**
+     * Build the entry to save.
+     * @returns `{ name, entry }`, where `name` is the config key to file it under.
+     */
     function buildEntry(d, t) {
       if (d.mode === 'json') {
-        let parsed;
-        try {
-          parsed = JSON.parse(d.jsonText || '{}');
-        } catch (e) {
-          throw new Error(t('jsonInvalid') + ': ' + (e && e.message || e));
-        }
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('jsonInvalid'));
-        const url = (parsed.url || '').toString().trim();
-        if (!url) throw new Error(t('invalidUrl'));
-        return { transport: 'streamable-http', ...parsed, url };
+        const { name, raw } = resolveSource(d, t);
+        return { name, entry: normalizeEntry(raw, t) };
       }
       const url = (d.url || '').trim();
       if (!url) throw new Error(t('invalidUrl'));
-      return { transport: 'streamable-http', url, headers: parseHeaders(d.headersText), enabled: !!d.enabled };
+      return {
+        name: (d.name || '').trim(),
+        entry: { transport: 'streamable-http', url, headers: parseHeaders(d.headersText), enabled: !!d.enabled },
+      };
     }
 
     function parseImport(text, t) {
@@ -300,24 +404,40 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       } catch (e) {
         throw new Error(t('jsonInvalid') + ': ' + (e && e.message || e));
       }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('jsonInvalid'));
-      const map = parsed.mcpServers && typeof parsed.mcpServers === 'object' && !Array.isArray(parsed.mcpServers)
-        ? parsed.mcpServers
-        : parsed;
+      const split = splitServers(parsed, t);
       const out = {};
-      for (const name of Object.keys(map)) {
+      const add = (name, raw) => {
         if (!NAME_RE.test(name)) throw new Error(t('invalidName') + ': ' + name);
-        const entry = map[name];
-        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error(t('importInvalid'));
-        const url = (entry.url || '').toString().trim();
-        const command = (entry.command || '').toString().trim();
-        if (!url && !command) throw new Error(t('importInvalid') + ': ' + name);
-        out[name] = url
-          ? { transport: 'streamable-http', ...entry, url }
-          : { transport: 'stdio', ...entry };
+        try {
+          out[name] = normalizeEntry(raw, t);
+        } catch (e) {
+          throw new Error(name + ': ' + ((e && e.message) || e));
+        }
+      };
+      if (split.flat) {
+        const name = (split.flat.name || '').toString().trim();
+        if (!NAME_RE.test(name)) throw new Error(t('invalidName'));
+        add(name, split.flat);
+        return out;
       }
+      for (const name of Object.keys(split.map)) add(name, split.map[name]);
       if (Object.keys(out).length === 0) throw new Error(t('importInvalid'));
       return out;
+    }
+
+    /**
+     * Strip one layer of literal quotes. Configs copied from a web page often
+     * arrive with `"\"Authorization\"": "\"Bearer …\""`, which the manager would
+     * otherwise send as a header literally named `"Authorization"`.
+     */
+    function unwrapQuotes(value) {
+      const text = String(value == null ? '' : value).trim();
+      if (text.length < 2) return text;
+      const first = text[0];
+      const last = text[text.length - 1];
+      if (first !== last || (first !== '"' && first !== "'")) return text;
+      const inner = text.slice(1, -1);
+      return inner.includes(first) ? text : inner;
     }
 
     function parseHeaders(text) {
@@ -328,8 +448,8 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         if (!s) continue;
         const idx = s.indexOf(':');
         if (idx <= 0) continue;
-        const key = s.slice(0, idx).trim();
-        const val = s.slice(idx + 1).trim();
+        const key = unwrapQuotes(s.slice(0, idx));
+        const val = unwrapQuotes(s.slice(idx + 1));
         if (key) out[key] = val;
       }
       return out;
@@ -399,6 +519,8 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       const [modal, setModal] = useState(null);
       const [importText, setImportText] = useState('');
       const [draft, setDraft] = useState(null);
+      const [openTools, setOpenTools] = useState({});
+      const [toolCache, setToolCache] = useState({});
 
       const load = useCallback(async () => {
         try {
@@ -483,20 +605,39 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         } finally { setBusy(null); }
       }
 
-      async function doSave() {
-        if (!draft) return;
-        const name = (draft.name || '').trim();
-        if (!NAME_RE.test(name)) { setMessage({ kind: 'error', text: t('invalidName') }); return; }
-        let entry;
+      /**
+       * Validate the draft into `{ name, entry }`, showing the reason inline and
+       * returning null when it is unusable. The name may come from the pasted
+       * JSON, so it is resolved before it is validated.
+       */
+      function resolveDraft(d) {
+        const typed = (d.name || '').trim();
+        if (typed && !NAME_RE.test(typed)) {
+          setMessage({ kind: 'error', text: t('invalidName') });
+          return null;
+        }
+        let built;
         try {
-          entry = buildEntry(draft, t);
+          built = buildEntry(d, t);
         } catch (e) {
           setMessage({ kind: 'error', text: (e && e.message) || String(e) });
-          return;
+          return null;
         }
+        const name = (built.name || '').trim();
+        if (!NAME_RE.test(name)) {
+          setMessage({ kind: 'error', text: t('invalidName') });
+          return null;
+        }
+        return { name, entry: built.entry };
+      }
+
+      async function doSave() {
+        if (!draft) return;
+        const resolved = resolveDraft(draft);
+        if (!resolved) return;
         setBusy('save');
         try {
-          await ops.save(name, entry, config.revision);
+          await ops.save(resolved.name, resolved.entry, config.revision);
           await refetch();
           closeModal();
           setMessage(null);
@@ -507,21 +648,14 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 
       async function doSaveAndTest() {
         if (!draft) return;
-        const name = (draft.name || '').trim();
-        if (!NAME_RE.test(name)) { setMessage({ kind: 'error', text: t('invalidName') }); return; }
-        let entry;
-        try {
-          entry = buildEntry(draft, t);
-        } catch (e) {
-          setMessage({ kind: 'error', text: (e && e.message) || String(e) });
-          return;
-        }
+        const resolved = resolveDraft(draft);
+        if (!resolved) return;
         setBusy('test');
         try {
-          await ops.save(name, entry, config.revision);
+          await ops.save(resolved.name, resolved.entry, config.revision);
           await refetch();
-          const res = await ops.probe(name);
-          setProbes(p => ({ ...p, [name]: res }));
+          const res = await ops.probe(resolved.name);
+          setProbes(p => ({ ...p, [resolved.name]: res }));
         } catch (e) {
           showError(e);
         } finally { setBusy(null); }
@@ -563,14 +697,22 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       function toggleMode() {
         if (!draft) return;
         if (draft.mode === 'json') {
-          let parsed;
+          let resolved;
           try {
-            parsed = JSON.parse(draft.jsonText || '{}');
+            resolved = resolveSource(draft, t);
           } catch (e) {
-            setMessage({ kind: 'error', text: t('jsonInvalid') + ': ' + (e && e.message || e) });
+            setMessage({ kind: 'error', text: (e && e.message) || String(e) });
             return;
           }
-          setDraft({ ...draft, mode: 'form', url: parsed.url || '', headersText: headersToText(parsed.headers), enabled: parsed.enabled !== false });
+          const { name, raw } = resolved;
+          setDraft({
+            ...draft,
+            mode: 'form',
+            name: name || draft.name,
+            url: raw.url || '',
+            headersText: headersToText(raw.headers),
+            enabled: raw.enabled !== false,
+          });
         } else {
           const entry = { transport: 'streamable-http', url: draft.url || '', headers: parseHeaders(draft.headersText || ''), enabled: !!draft.enabled };
           setDraft({ ...draft, mode: 'json', jsonText: JSON.stringify(entry, null, 2) });
@@ -579,19 +721,91 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 
       const names = Object.keys(config.servers || {});
 
+      /**
+       * List one server's tools. `probe` connects, reads the advertised tool
+       * names and closes without registering anything, so this never disturbs a
+       * live connection; names are the only tool detail the Remote exposes.
+       */
+      async function loadTools(name) {
+        setToolCache(prev => ({ ...prev, [name]: { loading: true } }));
+        try {
+          const res = await ops.probe(name);
+          setToolCache(prev => ({
+            ...prev,
+            [name]: res && res.ok
+              ? {
+                  names: Array.isArray(res.toolNames) ? res.toolNames : [],
+                  truncated: !!res.truncated,
+                  serverInfo: res.serverInfo,
+                  durationMs: res.durationMs,
+                }
+              : { error: (res && res.message) || t('probeFail') },
+          }));
+        } catch (e) {
+          setToolCache(prev => ({ ...prev, [name]: { error: (e && e.message) || String(e) } }));
+        }
+      }
+
+      function toggleTools(name) {
+        const open = !openTools[name];
+        setOpenTools(prev => ({ ...prev, [name]: open }));
+        if (open && !toolCache[name]) loadTools(name);
+      }
+
+      function toolPanel(name) {
+        const tools = toolCache[name];
+        const footer = h('div', null,
+          h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: () => loadTools(name) }, t('refreshTools')),
+        );
+        if (!tools || tools.loading) {
+          return h('div', { className: 'cmm-tools' }, h('p', { className: 'cmm-toolsNote' }, t('toolsLoading')));
+        }
+        if (tools.error) {
+          return h('div', { className: 'cmm-tools' },
+            h('p', { className: 'cmm-toolsNote cmm-toolsNote--error' }, tools.error),
+            footer,
+          );
+        }
+        const identity = tools.serverInfo
+          ? (tools.serverInfo.name + ' ' + (tools.serverInfo.version || '')).trim() + ' · '
+          : '';
+        return h('div', { className: 'cmm-tools' },
+          h('p', { className: 'cmm-toolsNote' },
+            identity + tools.names.length + ' ' + t('tools') + (tools.durationMs ? ' · ' + tools.durationMs + 'ms' : ''),
+          ),
+          tools.names.length > 0
+            ? h('ul', { className: 'cmm-toolList' }, tools.names.map(tool => h('li', { key: tool, className: 'cmm-tool' }, tool)))
+            : h('p', { className: 'cmm-toolsNote' }, t('toolsEmpty')),
+          tools.truncated ? h('p', { className: 'cmm-toolsNote' }, t('toolsTruncated')) : null,
+          tools.names.length > 0 ? h('p', { className: 'cmm-toolsNote' }, t('toolsRaw')) : null,
+          footer,
+        );
+      }
+
       const rows = names.map(name => {
         const entry = config.servers[name] || {};
         const view = viewOf(name);
         const enabled = entry.enabled !== false;
         const status = view ? view.status : (enabled ? { state: 'connecting' } : { state: 'disabled' });
         const info = statusInfo(status, t);
+        const open = !!openTools[name];
         return h('li', { key: name, className: 'cmm-row' },
+          h('button', {
+            type: 'button',
+            className: 'cmm-disclosure',
+            'aria-expanded': open,
+            'aria-label': t('tools'),
+            title: t('tools'),
+            onClick: () => toggleTools(name),
+          }, open ? '▾' : '▸'),
           h('span', { className: 'cmm-avatar', style: { background: avatarColor(name) } }, (name[0] || '?').toUpperCase()),
           h('span', { className: 'cmm-rowMain' },
             h('span', { className: 'cmm-rowTitle' },
               h('span', { className: 'cmm-name' }, name),
               h('span', { className: 'cmm-pill cmm-pill--' + info.tone }, info.text),
-              status.state === 'connected' ? h('span', { className: 'cmm-pill cmm-pill--idle' }, status.toolCount + ' ' + t('tools')) : null,
+              status.state === 'connected'
+                ? h('span', { className: 'cmm-pill cmm-pill--idle cmm-pill--action', role: 'button', tabIndex: 0, onClick: () => toggleTools(name) }, status.toolCount + ' ' + t('tools'))
+                : null,
             ),
             h('span', { className: 'cmm-rowUrl' }, entry.url || ''),
           ),
@@ -600,6 +814,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
             h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: () => openEdit(name) }, t('edit')),
             h(Toggle, { checked: enabled, disabled: busy === ('toggle:' + name), onChange: v => doToggle(name, v) }),
           ),
+          open ? toolPanel(name) : null,
         );
       });
 
