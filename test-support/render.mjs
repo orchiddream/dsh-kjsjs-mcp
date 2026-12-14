@@ -216,7 +216,7 @@ export async function mountSection(spec = {}) {
   assert.ok(section, 'the settings section is registered');
 
   const servers = spec.servers || { demo: { url: 'http://h/mcp', headers: {}, enabled: true } };
-  const calls = { catalog: [], saved: [], savedMany: [], restarted: [], removed: [], toggled: [], probed: [] };
+  const calls = { catalog: [], saved: [], savedMany: [], restarted: [], removed: [], toggled: [], probed: [], external: [] };
   const ops = {
     async loadConfig() { return { ns: 'custom-mcp-manager', revision: 1, servers }; },
     watch(onList) {
@@ -233,6 +233,12 @@ export async function mountSection(spec = {}) {
       calls.probed.push(name);
       if (spec.probe) return spec.probe(name);
       throw new Error('the probe fallback must not run when the route answers');
+    },
+    /** The read-only report from other sources; the section reads it once on mount. */
+    async external() {
+      calls.external.push(true);
+      if (spec.external) return spec.external();
+      return spec.externalServers || [];
     },
     async save(name, entry) { calls.saved.push({ name, entry }); },
     async saveMany(map) { calls.savedMany.push(map); },

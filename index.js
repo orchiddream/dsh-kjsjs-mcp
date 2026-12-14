@@ -38,7 +38,7 @@ export const Config = z.object({
   servers: z.dict(ServerEntrySchema).default({}).volatile(),
 })
 
-export const inject = ['mcpManager', 'webServer', 'tools']
+export const inject = ['mcpManager', 'webServer', 'tools', 'loader']
 
 /**
  * Same-origin catalog the Web UI reads to show tool descriptions.
@@ -49,6 +49,18 @@ export const inject = ['mcpManager', 'webServer', 'tools']
  * names and descriptions of the servers this plugin registered.
  */
 const TOOLS_ROUTE = '/dsh-kjsjs-mcp/tools'
+
+/**
+ * Read-only summary of the servers this plugin does not manage.
+ *
+ * The manager lists its own `servers` entries and every `register()` call, so a
+ * second source reaches the page only as a report: another plugin's
+ * registration, or a `@deepseek-ai/dsh-mcp-manager/server` row. The third
+ * source is a plain `@deepseek-ai/dsh-mcp-client` row in the composition, which
+ * the Loader mounts and the manager neither lists nor governs — its config can
+ * be read, its status cannot.
+ */
+const EXTERNAL_ROUTE = '/dsh-kjsjs-mcp/external'
 
 /** Loopback-only guard: the route has no authentication of its own. */
 export function isLoopback(req) {
@@ -359,6 +371,137 @@ export function detach(entry) {
   return copy
 }
 
+/**
+ * Packages that mount an MCP server as their own Loader row.
+ *
+ * The manager package ships the row plugin, and the client package is what a
+ * hand-written composition row names, so both forms are read here.
+ */
+const COMPOSITION_OWNERS = new Set([
+  '@deepseek-ai/dsh-mcp-client',
+  '@deepseek-ai/dsh-mcp-manager/server',
+])
+
+/** Upper bounds for the read-only report, so one wide fleet cannot flood the page. */
+const MAX_EXTERNAL_SERVERS = 50
+const MAX_EXTERNAL_TOOLS = 200
+
+/** The endpoint a row shows: a URL, or the stdio command line. */
+function externalEndpoint(entry) {
+  if (!entry) return ''
+  if (entry.transport === 'stdio') {
+    const args = Array.isArray(entry.args) ? entry.args.join(' ') : ''
+    return ((entry.command || '') + ' ' + args).trim()
+  }
+  return entry.url || ''
+}
+
+/**
+ * Build the read-only view of MCP servers that belong to someone else.
+ *
+ * Pure so the shape is testable without a Host: every input is a plain value
+ * the caller reads from a service.
+ *
+ * - `views` is `mcpManager.list()`. A view is `configured` when it comes from
+ *   the manager's own `servers` dictionary and `configured: false` when a plugin
+ *   registered it; either way it carries a live status.
+ * - `entries` is the Loader composition (`entry.options`): rows that mount a
+ *   client directly. The manager never reports these, so they keep a null
+ *   status and are described from their config alone.
+ * - `tools` is the Host tool registry (`ctx.tools.getAll()`). It is best effort:
+ *   an MCP client registers its tools per agent scope, so a server can be live
+ *   and still contribute nothing here.
+ *
+ * @param input.owned - server names this plugin's own `servers` config holds.
+ * @param input.views - `mcpManager.list()` rows.
+ * @param input.entries - Loader entry options (`id`, `name`, `config`, `disabled`).
+ * @param input.tools - Host tool definitions (`name`, `description`).
+ * @returns `{ servers }`, each `{ name, source, transport, endpoint, enabled, configured, status, entryId, tools }`.
+ */
+export function collectExternalServers(input) {
+  const source = input || {}
+  const owned = new Set(source.owned || [])
+  const views = source.views || []
+  const entries = source.entries || []
+  const tools = source.tools || []
+
+  // Rows that mount an MCP server themselves, keyed by server name.
+  const composed = new Map()
+  for (const options of entries) {
+    if (!options || !COMPOSITION_OWNERS.has(options.name)) continue
+    const config = options.config || {}
+    const name = typeof config.serverName === 'string' ? config.serverName : ''
+    if (!SERVER_NAME_RE.test(name) || owned.has(name) || composed.has(name)) continue
+    composed.set(name, {
+      entryId: options.id,
+      transport: config.transport === 'stdio' ? 'stdio' : 'streamable-http',
+      endpoint: externalEndpoint(config),
+      // A row's own switch is `disabled`; it has no `enabled` field.
+      enabled: options.disabled !== true,
+    })
+  }
+
+  const rows = new Map()
+  for (const view of views) {
+    const name = view && view.name
+    if (typeof name !== 'string' || !SERVER_NAME_RE.test(name) || owned.has(name)) continue
+    const row = composed.get(name)
+    rows.set(name, {
+      name,
+      source: 'manager',
+      transport: row ? row.transport : '',
+      endpoint: row ? row.endpoint : '',
+      enabled: true,
+      configured: view.configured === true,
+      status: view.status || null,
+      entryId: row ? row.entryId : '',
+    })
+  }
+  for (const [name, row] of composed) {
+    if (rows.has(name)) continue
+    rows.set(name, {
+      name,
+      source: 'composition',
+      transport: row.transport,
+      endpoint: row.endpoint,
+      enabled: row.enabled,
+      configured: false,
+      status: null,
+      entryId: row.entryId,
+    })
+  }
+
+  // Group the published tool names back to their server: `mcp__<server>__<tool>`.
+  // A server name cannot contain `__`, so the first separator ends the name.
+  const toolsOf = new Map()
+  for (const tool of tools) {
+    const id = tool && tool.name
+    if (typeof id !== 'string' || !id.startsWith('mcp__')) continue
+    const rest = id.slice('mcp__'.length)
+    const split = rest.indexOf('__')
+    if (split <= 0) continue
+    const name = rest.slice(0, split)
+    if (!rows.has(name)) continue
+    const list = toolsOf.get(name) || []
+    if (list.length >= MAX_EXTERNAL_TOOLS) continue
+    list.push({
+      name: rest.slice(split + 2),
+      description: typeof tool.description === 'string' ? tool.description : '',
+    })
+    toolsOf.set(name, list)
+  }
+
+  const servers = [...rows.values()]
+    .sort((left, right) => left.name.localeCompare(right.name))
+    .slice(0, MAX_EXTERNAL_SERVERS)
+    .map((row) => ({
+      ...row,
+      tools: (toolsOf.get(row.name) || []).sort((left, right) => left.name.localeCompare(right.name)),
+    }))
+
+  return { servers }
+}
+
 export function apply(ctx, config) {
   /** name → { dispose, snapshot } for every server registered on this plugin's life. */
   const registered = new Map()
@@ -511,6 +654,40 @@ export function apply(ctx, config) {
       res.end(req.method === 'HEAD' ? undefined : body)
     },
   }), 'custom-mcp: tool catalog route')
+
+  // The servers this plugin does not manage, for a read-only block on the page.
+  // Everything it reads is already in memory, so the route needs no cache.
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'exact',
+    path: EXTERNAL_ROUTE,
+    handler(req, res) {
+      if (!isLoopback(req)) {
+        res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('forbidden')
+        return
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' })
+        res.end()
+        return
+      }
+      let body
+      try {
+        body = JSON.stringify(collectExternalServers({
+          owned: Object.keys(serversOf()),
+          views: ctx.mcpManager.list(),
+          entries: [...ctx.loader.entries()].map(entry => entry.options),
+          tools: ctx.tools.getAll(),
+        }))
+      } catch (error) {
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: (error && error.message) || 'external report failed' }))
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+      res.end(req.method === 'HEAD' ? undefined : body)
+    },
+  }), 'custom-mcp: external servers route')
 
   reconcile('initial')
 

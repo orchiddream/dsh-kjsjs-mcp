@@ -82,6 +82,16 @@ window.__ModuleLoader__.load({
       toolsStale: 'outdated',
       toolsDrift: 'The server now lists a different set of tools than the model has mounted.',
       toolsRaw: 'Raw tool names; the model sees them as mcp__<name>__<tool>.',
+      externalTitle: 'Servers managed elsewhere',
+      externalHint: 'Read-only. These servers are declared outside this plugin, so their settings are not edited here.',
+      externalRegistered: 'Registered by a plugin',
+      externalConfigured: 'Manager config',
+      externalComposition: 'Composition row',
+      externalUnknownStatus: 'Status unknown',
+      externalEmpty: 'No MCP servers from other sources.',
+      externalLoadError: 'Failed to read servers from other sources',
+      externalToolsEmpty: 'No tools were published for this server; it may not be connected.',
+      externalReadOnly: 'Read-only: change this server where it is declared.',
     };
 
     const zh = {
@@ -159,6 +169,16 @@ window.__ModuleLoader__.load({
       toolsStale: '已过期',
       toolsDrift: '服务端工具与模型当前挂载的不一致。',
       toolsRaw: '以上为原始工具名，模型看到的是 mcp__<名称>__<工具>。',
+      externalTitle: '其他来源的服务器',
+      externalHint: '只读。这些服务器由本插件之外的地方声明，配置不在这里修改。',
+      externalRegistered: '插件注册',
+      externalConfigured: '管理器配置',
+      externalComposition: '组合文件',
+      externalUnknownStatus: '状态未知',
+      externalEmpty: '没有来自其他来源的 MCP 服务器。',
+      externalLoadError: '读取其他来源的服务器失败',
+      externalToolsEmpty: '这台服务器没有发布工具，可能尚未连接。',
+      externalReadOnly: '只读：请到它自己的配置里修改。',
     };
 
     const CSS = `
@@ -261,6 +281,12 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 .cmm-toolName{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace);font-size:12px;line-height:18px;color:var(--dsw-alias-label-primary)}
 .cmm-toolDesc{font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary)}
 
+/* Read-only block: servers declared outside this plugin. */
+.cmm-external{display:flex;flex-direction:column;gap:10px;padding-top:20px;border-top:.5px solid var(--dsw-alias-border-l2)}
+.cmm-externalHead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.cmm-externalHeading{display:flex;flex-direction:column;gap:4px;min-width:0}
+.cmm-externalTitle{margin:0;font-size:14px;line-height:22px;font-weight:500;color:var(--dsw-alias-label-primary)}
+
 /* Empty state. */
 .cmm-empty{box-sizing:border-box;padding:32px 16px;border:.5px dashed var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-xl);font-size:13px;line-height:20px;color:var(--dsw-alias-label-tertiary);text-align:center}
 
@@ -292,6 +318,9 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
 
     /** Host route that serves tool names with descriptions; see index.js. */
     const TOOLS_ROUTE = '/dsh-kjsjs-mcp/tools';
+
+    /** Host route that serves the read-only report of servers owned elsewhere. */
+    const EXTERNAL_ROUTE = '/dsh-kjsjs-mcp/external';
 
     function resultOf(res) {
       if (res && typeof res === 'object' && 'ok' in res) return res;
@@ -392,6 +421,24 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           const data = await res.json();
           if (!data || !Array.isArray(data.tools)) throw new Error('catalog payload');
           return data;
+        },
+        /**
+         * The read-only report of MCP servers this plugin does not manage.
+         *
+         * The manager Remote cannot answer it: `list()` covers only configured
+         * entries and registrations, and a composition row is invisible there.
+         * The Host route reads the Loader composition and the tool registry
+         * instead, so this is the second loopback call the page makes.
+         * @returns the server rows.
+         */
+        async external() {
+          const res = await fetch(EXTERNAL_ROUTE, {
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+          });
+          if (!res.ok) throw new Error('external HTTP ' + res.status);
+          const data = await res.json();
+          return data && Array.isArray(data.servers) ? data.servers : [];
         },
         watch(onList, onError) {
           const ac = new AbortController();
@@ -710,6 +757,8 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       const [draft, setDraft] = useState(null);
       const [openTools, setOpenTools] = useState({});
       const [toolCache, setToolCache] = useState({});
+      const [external, setExternal] = useState({ state: 'idle', servers: [], error: null });
+      const [externalOpen, setExternalOpen] = useState({});
 
       const load = useCallback(async () => {
         try {
@@ -720,11 +769,27 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         }
       }, [ops, t]);
 
+      /**
+       * Re-read the servers owned elsewhere. The Host answers from memory, so
+       * this is a cheap call; it stays a manual button because a foreign
+       * server's status changes without a page event.
+       */
+      const loadExternal = useCallback(async () => {
+        setExternal(prev => ({ ...prev, state: prev.servers.length > 0 ? 'refreshing' : 'loading', error: null }));
+        try {
+          const servers = await ops.external();
+          setExternal({ state: 'ready', servers, error: null });
+        } catch (e) {
+          setExternal(prev => ({ ...prev, state: 'error', error: (e && e.message) || String(e) }));
+        }
+      }, [ops]);
+
       useEffect(() => {
         load();
+        loadExternal();
         const dispose = ops.watch(setViews, e => setMessage({ kind: 'error', text: String(e && e.message || e) }));
         return dispose;
-      }, [ops, load]);
+      }, [ops, load, loadExternal]);
 
       const refetch = useCallback(async () => {
         const c = await ops.loadConfig();
@@ -1197,6 +1262,79 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         );
       }
 
+      /**
+       * One row of the read-only block: a server this plugin does not manage.
+       * Nothing here writes configuration — the entry lives in another
+       * composition row or another plugin, so the row only reports.
+       * @param row - one server from the Host report.
+       */
+      function externalRow(row) {
+        const open = !!externalOpen[row.name];
+        const toggle = () => setExternalOpen(prev => ({ ...prev, [row.name]: !open }));
+        const sourceLabel = row.source === 'composition'
+          ? t('externalComposition')
+          : (row.configured ? t('externalConfigured') : t('externalRegistered'));
+        const info = row.status ? statusInfo(row.status, t) : { text: t('externalUnknownStatus'), tone: 'outline' };
+        const count = row.tools.length;
+        return h('li', { key: row.name, className: 'cmm-row' },
+          h('button', {
+            type: 'button',
+            className: 'cmm-disclosure',
+            'aria-expanded': open,
+            'aria-label': t('tools'),
+            title: t('tools'),
+            onClick: toggle,
+          }, open ? '▾' : '▸'),
+          h('span', { className: 'cmm-avatar' }, (row.name[0] || '?').toUpperCase()),
+          h('span', { className: 'cmm-rowMain' },
+            h('span', { className: 'cmm-rowTitle' },
+              h('span', { className: 'cmm-name' }, row.name),
+              h('span', { className: 'cmm-tag', 'data-tone': 'neutral' }, sourceLabel),
+              h('span', { className: 'cmm-tag', 'data-tone': info.tone }, info.text),
+              count > 0
+                ? h('span', { className: 'cmm-tag cmm-tag--action', 'data-tone': 'outline', role: 'button', tabIndex: 0, onClick: toggle }, count + ' ' + t('tools'))
+                : null,
+              row.enabled === false ? h('span', { className: 'cmm-tag', 'data-tone': 'outline' }, t('statusDisabled')) : null,
+            ),
+            h('span', { className: 'cmm-rowUrl' }, row.endpoint || ''),
+          ),
+          open
+            ? h('div', { className: 'cmm-tools' },
+                count > 0
+                  ? h('ul', { className: 'cmm-toolDefs' }, row.tools.map(tool => h('li', { key: tool.name, className: 'cmm-toolDef' },
+                      h('code', { className: 'cmm-toolName' }, tool.name),
+                      tool.description ? h('span', { className: 'cmm-toolDesc' }, tool.description) : null,
+                    )))
+                  : h('p', { className: 'cmm-toolsNote' }, t('externalToolsEmpty')),
+                h('p', { className: 'cmm-toolsNote' }, t('externalReadOnly')),
+              )
+            : null,
+        );
+      }
+
+      const externalBlock = h('div', { className: 'cmm-external' },
+        h('div', { className: 'cmm-externalHead' },
+          h('div', { className: 'cmm-externalHeading' },
+            h('h3', { className: 'cmm-externalTitle' }, t('externalTitle')),
+            h('p', { className: 'cmm-hint' }, t('externalHint')),
+          ),
+          h('button', {
+            type: 'button',
+            className: 'cmm-btn cmm-btn--secondary cmm-btn--sm',
+            disabled: external.state === 'loading' || external.state === 'refreshing',
+            onClick: loadExternal,
+          }, external.state === 'loading' || external.state === 'refreshing' ? t('toolsRefreshing') : t('refreshTools')),
+        ),
+        external.error
+          ? h('p', { className: 'cmm-msg cmm-msg--error', role: 'alert' }, t('externalLoadError') + ': ' + external.error)
+          : null,
+        external.servers.length > 0
+          ? h('ul', { className: 'cmm-rows' }, external.servers.map(externalRow))
+          : (external.state === 'idle' || external.state === 'loading' || external.state === 'refreshing')
+            ? h('p', { className: 'cmm-hint' }, t('toolsLoading'))
+            : (external.error ? null : h('p', { className: 'cmm-hint' }, t('externalEmpty'))),
+      );
+
       const rows = names.map(name => {
         const entry = config.servers[name] || {};
         const view = viewOf(name);
@@ -1369,6 +1507,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         names.length > 0
           ? h('ul', { className: 'cmm-rows' }, rows)
           : h('div', { className: 'cmm-empty' }, t('noServers')),
+        externalBlock,
 
         modal && modal.kind === 'editor'
           ? h(Modal, {
