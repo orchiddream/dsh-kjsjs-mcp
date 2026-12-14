@@ -71,4 +71,25 @@ await ok('matching counts show no drift notice', async () => {
   assert.equal(byClass(tree, 'cmm-toolsNote').map(textOf).includes('T:toolsDrift'), false);
 });
 
+await ok('a failed probe leaves a usable panel, also while it refreshes', async () => {
+  const view = await mountSection({
+    servers: { demo: { url: 'http://h/mcp' } },
+    views: [],
+    catalog: () => { throw new Error('catalog HTTP 502'); },
+    probe: () => ({ ok: false, message: 'spawn failed' }),
+  });
+  byClass(view.tree, 'cmm-disclosure')[0].props.onClick();
+  let tree = await view.render();
+  // The error is shown, and the footer still offers Refresh.
+  assert.equal(byClass(tree, 'cmm-toolsNote cmm-toolsNote--error').map(textOf).join(' ').includes('spawn failed'), true);
+
+  // A refresh must not blank the panel: it keeps the previous answer visible.
+  const refresh = buttonWithText(tree, 'T:refreshTools');
+  assert.ok(refresh, 'the footer offers Refresh');
+  refresh.props.onClick();
+  tree = await view.render();
+  assert.equal(byClass(tree, 'cmm-tools').length, 1);
+  assert.equal(buttonWithText(tree, 'T:refreshTools') !== undefined, true);
+});
+
 console.log('\n' + passed + ' assertions passed');

@@ -1057,7 +1057,10 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         const force = !!(options && options.refresh);
         setToolCache(prev => ({
           ...prev,
-          [name]: { ...(prev[name] || {}), loading: !prev[name], refreshing: true, error: null },
+          // Keep whatever the panel already shows (tools, names, even an
+          // error) until the new answer arrives: a load in flight must never
+          // leave an entry that has nothing to render.
+          [name]: { ...(prev[name] || {}), loading: !prev[name], refreshing: true },
         }));
         try {
           const data = await ops.catalog(name, force ? { refresh: true } : undefined);
@@ -1089,10 +1092,11 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
                   at: Date.now(),
                   refreshing: false,
                 }
-              : { error: (res && res.message) || t('probeFail') },
+              // Keep what the panel already lists, and say why it is stale.
+              : { ...(prev[name] || {}), loading: false, refreshing: false, error: (res && res.message) || t('probeFail') },
           }));
         } catch (e) {
-          setToolCache(prev => ({ ...prev, [name]: { error: (e && e.message) || String(e) } }));
+          setToolCache(prev => ({ ...prev, [name]: { ...(prev[name] || {}), loading: false, refreshing: false, error: (e && e.message) || String(e) } }));
         }
       }
 
@@ -1163,18 +1167,22 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
             footer,
           );
         }
+        // A probe may have failed or still be running; the panel keeps its
+        // footer rather than reading fields the entry does not have.
+        const probed = Array.isArray(tools.names) ? tools.names : [];
         const identity = tools.serverInfo
           ? (tools.serverInfo.name + ' ' + (tools.serverInfo.version || '')).trim() + ' · '
           : '';
         return h('div', { className: 'cmm-tools' },
           h('p', { className: 'cmm-toolsNote' },
-            identity + tools.names.length + ' ' + t('tools') + (tools.durationMs ? ' · ' + tools.durationMs + 'ms' : ''),
+            identity + probed.length + ' ' + t('tools') + (tools.durationMs ? ' · ' + tools.durationMs + 'ms' : ''),
           ),
-          tools.names.length > 0
-            ? h('ul', { className: 'cmm-toolList' }, tools.names.map(tool => h('li', { key: tool, className: 'cmm-tool' }, tool)))
+          probed.length > 0
+            ? h('ul', { className: 'cmm-toolList' }, probed.map(tool => h('li', { key: tool, className: 'cmm-tool' }, tool)))
             : h('p', { className: 'cmm-toolsNote' }, t('toolsEmpty')),
           tools.truncated ? h('p', { className: 'cmm-toolsNote' }, t('toolsTruncated')) : null,
-          tools.names.length > 0 ? h('p', { className: 'cmm-toolsNote' }, t('toolsRaw')) : null,
+          probed.length > 0 ? h('p', { className: 'cmm-toolsNote' }, t('toolsRaw')) : null,
+          tools.error ? h('p', { className: 'cmm-toolsNote cmm-toolsNote--error' }, tools.error) : null,
           footer,
         );
       }

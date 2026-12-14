@@ -61,6 +61,9 @@ export function createReact() {
       }
       await new Promise(resolve => setImmediate(resolve));
       await new Promise(resolve => setImmediate(resolve));
+      // A catalog rejection is answered by a probe, so one render can trail two
+      // promise hops behind the click that started it.
+      await new Promise(resolve => setImmediate(resolve));
       if (!store.dirty) break;
     }
     return tree;
