@@ -1,8 +1,17 @@
 {
   "name": "dsh-kjsjs-mcp",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Manage custom MCP servers over Streamable HTTP: add, edit, test, enable, disable, restart, and remove servers from Settings.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/orchiddream/dsh-kjsjs-mcp.git",
+    "directory": "custom-mcp-manager"
+  },
+  "homepage": "https://github.com/orchiddream/dsh-kjsjs-mcp/tree/main/custom-mcp-manager#readme",
+  "bugs": {
+    "url": "https://github.com/orchiddream/dsh-kjsjs-mcp/issues"
+  },
   "type": "module",
   "exports": {
     ".": "./index.js",
