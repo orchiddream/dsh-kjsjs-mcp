@@ -77,6 +77,8 @@ export function loadPlugin(React) {
   let captured = null;
   const sandbox = {
     console,
+    setTimeout,
+    clearTimeout,
     window: {
       __ModuleLoader__: {
         load(def) { captured = def; },
@@ -146,6 +148,14 @@ export async function mountSection(spec = {}) {
   const registrations = [];
   const decorations = [];
   const issuedCommands = [];
+  const sources = [];
+  const insertedReferences = [];
+  const inputStub = {
+    addReferences(references) { insertedReferences.push(...references); return true; },
+    insertReference() { return true; },
+    setDraft() {},
+    focus() {},
+  };
   const liveSession = {
     async command(line) {
       issuedCommands.push(line);
@@ -168,7 +178,21 @@ export async function mountSection(spec = {}) {
       decorate(decoration) { decorations.push(decoration); return () => {}; },
       dismiss() {},
     },
-    sessions: { binding() { return { session: liveSession }; } },
+    sessions: {
+      binding() {
+        return {
+          session: liveSession,
+          ctx: {
+            get(name) {
+              return name === 'conversation' ? { input: { for: () => inputStub } } : undefined;
+            },
+          },
+        };
+      },
+    },
+    inputTriggers: {
+      registerSource(source) { sources.push(source); return () => {}; },
+    },
     remote: {
       settings: {
         async describe() {
@@ -219,5 +243,16 @@ export async function mountSection(spec = {}) {
 
   const props = { ops, t: key => 'T:' + key };
   const tree = await render(section.component, props);
-  return { tree, render: () => render(section.component, props), ops, calls, servers, decorations, issuedCommands };
+  return {
+    tree,
+    render: () => render(section.component, props),
+    ops,
+    calls,
+    servers,
+    decorations,
+    issuedCommands,
+    sources,
+    insertedReferences,
+    plugin,
+  };
 }

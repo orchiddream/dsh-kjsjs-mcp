@@ -639,6 +639,16 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       return Object.keys(headers).map(k => k + ': ' + headers[k]).join('\n');
     }
 
+    /** The endpoint a reference line shows: a URL, or a stdio command line. */
+    function endpointOf(entry) {
+      if (!entry) return '';
+      if (entry.transport === 'stdio') {
+        const args = Array.isArray(entry.args) && entry.args.length > 0 ? ' ' + entry.args.join(' ') : '';
+        return ((entry.command || '') + args).trim();
+      }
+      return entry.url || '';
+    }
+
     function statusInfo(status, t) {
       if (!status) return { text: '', tone: 'outline' };
       switch (status.state) {
@@ -1445,7 +1455,10 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.settings', 'remote.mcpManager'],
+      // `commandUi` and `sessions` are declared rather than looked up at
+      // runtime: a dynamic client plugin's ctx is a whitelist facade that does
+      // not expose ctx.inject, so a service used by apply must be declared here.
+      inject: ['slots', 'locale', 'remote', 'remote.settings', 'remote.mcpManager', 'inputTriggers'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'custom-mcp: locale dictionaries');
         const t = ctx.locale.bind(NS);
@@ -1479,45 +1492,84 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           if (typeof console !== 'undefined') console.warn('[dsh-kjsjs-mcp] cannot add the sidebar entry', error);
         }
 
-        // `/mcp` opens a picker over the enabled servers. The picker is a
-        // decoration on the host command, so the keyboard path (`/mcp <name>`)
-        // and the menu share one handler; picking a row submits the completed
-        // line back through the session's command channel.
-        if (typeof ctx.inject === 'function') {
-          ctx.inject(['commandUi', 'sessions'], (scope) => {
-            scope.effect(() => scope.commandUi.decorate({
-              name: 'mcp',
-              available: () => true,
-              ui: {
-                kind: 'popupSelect',
-                options: async () => {
-                  const config = await ops.loadConfig();
-                  const servers = config.servers || {};
-                  return Object.keys(servers)
-                    .filter(name => (servers[name] || {}).enabled !== false)
-                    .sort((left, right) => left.localeCompare(right))
-                    .map((name) => {
-                      const entry = servers[name] || {};
-                      return {
-                        id: name,
-                        label: name,
-                        detail: [entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP', entry.url || entry.command || '']
-                          .filter(Boolean)
-                          .join(' · '),
-                      };
-                    });
-                },
-                onSelect: async (option, session) => {
-                  const live = scope.sessions.binding(session.sessionId)?.session;
-                  if (live === undefined) throw new Error('这个会话还没有就绪');
-                  const result = await live.command('/mcp ' + option.id);
-                  if (!result.ok) throw new Error(result.error.message);
-                  if (!result.value.matched) throw new Error('当前 Host 没有 /mcp 命令');
-                },
-              },
-            }), 'custom-mcp: /mcp picker');
-          });
-        }
+        // MCP servers as references. `/` is the command trigger, so typing the
+        // server prefix there lists them right in the menu — no command row to
+        // pick first; `@` lists the same servers among the other reference
+        // sources. A pick inserts a reference chip, and the codec is what the
+        // model receives for it.
+        const serverRows = async () => {
+          const config = await ops.loadConfig();
+          const servers = config.servers || {};
+          return Object.keys(servers)
+            .filter(name => (servers[name] || {}).enabled !== false)
+            .sort((left, right) => left.localeCompare(right))
+            .map((name) => {
+              const entry = servers[name] || {};
+              const transport = entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP';
+              return { name, detail: [transport, endpointOf(entry)].filter(Boolean).join(' · ') };
+            });
+        };
+        const referenceFor = name => ({ source: 'mcp', ref: name, label: name, clipboardText: '@' + name });
+        const codec = {
+          clipboardText: ref => '@' + ref,
+          serialize: async (ref) => {
+            const config = await ops.loadConfig();
+            const entry = (config.servers || {})[ref];
+            if (entry === undefined) return 'MCP server "' + ref + '"';
+            const transport = entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP';
+            const endpoint = endpointOf(entry);
+            return 'MCP server "' + ref + '" (' + transport + (endpoint ? ' · ' + endpoint : '') + ')';
+          },
+        };
+        ctx.effect(() => ctx.inputTriggers.registerSource({
+          trigger: '/',
+          name: 'mcp',
+          order: -1,
+          showGroupTitle: true,
+          async candidates(_session, { query, signal }) {
+            const needle = String(query || '').toLowerCase();
+            // Only the `/mc…` prefix belongs to this source, so every other
+            // command keeps its own menu.
+            if (needle.length < 2 || !'mcp'.startsWith(needle)) return [];
+            const rows = await serverRows();
+            if (signal.aborted) return [];
+            return rows.map(row => ({
+              name: 'mcp:' + row.name,
+              label: row.name,
+              description: row.detail,
+              section: 'MCP 服务器',
+              value: row.name,
+            }));
+          },
+          onPick({ candidate }) {
+            return candidate.value === undefined ? undefined : { insert: referenceFor(candidate.value) };
+          },
+          codec,
+        }), 'custom-mcp: / mcp server source');
+        ctx.effect(() => ctx.inputTriggers.registerSource({
+          trigger: '@',
+          name: 'mcp',
+          order: 2,
+          showGroupTitle: true,
+          async candidates(_session, { query, signal }) {
+            const needle = String(query || '').trim().toLowerCase();
+            const rows = await serverRows();
+            if (signal.aborted) return [];
+            return rows
+              .filter(row => needle === '' || row.name.toLowerCase().includes(needle))
+              .map(row => ({
+                name: row.name,
+                label: row.name,
+                description: row.detail,
+                section: 'MCP 服务器',
+                value: row.name,
+              }));
+          },
+          onPick({ candidate }) {
+            return candidate.value === undefined ? undefined : { insert: referenceFor(candidate.value) };
+          },
+          codec,
+        }), 'custom-mcp: @ mcp server source');
       },
     };
   },
