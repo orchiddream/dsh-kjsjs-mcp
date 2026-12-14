@@ -75,11 +75,11 @@ await ok('the @ pick inserts the same reference', async () => {
   assert.equal(outcome.insert.clipboardText, '@dbx');
 });
 
-await ok('the reference reaches the model with its transport and endpoint', async () => {
+await ok('the reference reaches the model as a short line without the path', async () => {
   const text = await at.codec.serialize('itom');
-  assert.match(text, /MCP server "itom"/);
-  assert.match(text, /Streamable HTTP/);
-  assert.match(text, /http:\/\/h\/mcp/);
+  assert.equal(text, 'MCP 服务器 itom（Streamable HTTP）');
+  assert.equal(text.includes('http://'), false, 'no endpoint in the model text');
+  assert.equal(await at.codec.serialize('dbx'), 'MCP 服务器 dbx（stdio）');
 });
 
 await ok('the plugin declares only the services its client half uses', async () => {

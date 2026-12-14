@@ -1515,10 +1515,9 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           serialize: async (ref) => {
             const config = await ops.loadConfig();
             const entry = (config.servers || {})[ref];
-            if (entry === undefined) return 'MCP server "' + ref + '"';
+            if (entry === undefined) return 'MCP 服务器 ' + ref;
             const transport = entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP';
-            const endpoint = endpointOf(entry);
-            return 'MCP server "' + ref + '" (' + transport + (endpoint ? ' · ' + endpoint : '') + ')';
+            return 'MCP 服务器 ' + ref + '（' + transport + '）';
           },
         };
         ctx.effect(() => ctx.inputTriggers.registerSource({
