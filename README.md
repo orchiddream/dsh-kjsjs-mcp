@@ -1,84 +1,49 @@
-# Custom MCP servers
+# 自定义 MCP 服务器
 
-Manage custom MCP servers over Streamable HTTP on top of the built-in
-`dsh-mcp-manager`.
+在 DeepSeek Harness 里管理自定义 MCP 服务器：新增、编辑、测试、启停、重启、删除，并查看每台服务器提供哪些工具。连接、重连、超时和工具注册由内置的 `dsh-mcp-client` / `dsh-mcp-manager` 负责，本插件只提供管理界面和配置写入。
 
-## Install
+## 功能
 
-Published on npm as [`dsh-kjsjs-mcp`](https://www.npmjs.com/package/dsh-kjsjs-mcp).
-Add it to a DSH profile as a bundle, then install and restart DSH:
+- 支持 Streamable HTTP 与 stdio 两种传输
+- 表单 / JSON 双页签编辑：表单放常用字段，JSON 始终是完整条目
+- 批量粘贴 `mcpServers` 配置，一次导入多台
+- 展开即看工具名与描述，带磁盘缓存、后台刷新和手动刷新
+- 服务端新增了工具而模型尚未挂载时，面板提示并可一键重启
 
-```json
-{
-  "dependencies": { "dsh-kjsjs-mcp": "^1.4.2" },
-  "dsh": { "profile": { "bundles": ["dsh-kjsjs-mcp"] } }
-}
+## 安装
+
+已发布到 npm：[`dsh-kjsjs-mcp`](https://www.npmjs.com/package/dsh-kjsjs-mcp)。
+
+打开左侧导航的「插件」，点「添加插件」→「安装第三方插件」，在「包名或地址」里粘贴：
+
+```
+dsh-kjsjs-mcp
 ```
 
-## Usage
+安装后按提示重启 DSH 生效。这里也支持 GitHub 地址和本地目录；源码仓库：<https://github.com/orchiddream/dsh-kjsjs-mcp>。
 
-Open **Settings → MCP servers**. Add a server with a unique name (its tool
-namespace, `[A-Za-z0-9_-]{1,32}`) and an MCP endpoint URL. Use the **Test**
-button to connect, list tools, and close without enabling. Enable the server to
-mount it; its tools then appear to the model as `mcp__<name>__<tool>`.
+## 使用
 
-The same page also has a row in the left column — **MCP servers**, in the
-navigation list above the Workspace section — which opens the manager in the
-centre of the window. That page is sessionless, so it opens before any session
-exists; both entry points edit the same stored configuration.
+**入口**：设置 → MCP 服务器，或左侧导航里的「MCP 服务器」，两处编辑的是同一份配置。
 
-Headers are entered one per line as `Header: value`. Secret values can reference
-the credentials provider instead of being stored in plain text, e.g.
-`Authorization: Bearer ${credential:MY_TOKEN}`.
+**添加与编辑**：名称是工具命名空间（`[A-Za-z0-9_-]{1,32}`），启用后工具以 `mcp__<名称>__<工具名>` 暴露给模型。表单里选传输方式（Streamable HTTP / stdio），stdio 填命令与参数；「高级选项」放请求头和单次调用超时。切到 JSON 页签能看到并编辑完整条目，两个页签互相同步，JSON 写错只在下方报错、不会丢输入。
 
-Adding and editing share one editor with two tabs. **Form** holds the fields
-someone usually touches: name, transport (Streamable HTTP or stdio), the URL or
-the command and arguments, an enabled switch, and an **Advanced** block with the
-request headers and the per-call timeout. **JSON** always holds the complete
-entry, including fields an older config still carries (`type`, say) and ones the
-form has no input for (`reconnect`, `startupTimeoutMs`, …), so nothing stored is
-ever out of sight. Switching tabs carries the edits across: a form edit rewrites
-the JSON, a valid JSON edit is applied to the form when the field loses focus,
-and an invalid one is reported inline without discarding what was typed.
+请求头每行一个 `Header: value`，密钥可引用凭据服务：
 
-**Paste several servers** in the Add dialog opens the batch importer, which
-accepts a config copied from an MCP page — the
-`{ "mcpServers": { "<name>": { … } } }` envelope or a single entry. `type` is
-mapped to the transport (`http` → streamable HTTP, `stdio` keeps its command),
-unknown fields are kept, and the name field is a display name: leave it empty to
-use the key from the pasted JSON.
+```
+Authorization: Bearer ${credential:MY_TOKEN}
+```
 
-Expand a server row (the ▸, or its tool count) to list the tools it advertises,
-each with its description. The manager Remote carries tool names only, so the
-panel reads `/dsh-kjsjs-mcp/tools?server=<name>` — a read-only route this bundle
-registers, answered for loopback clients only.
+**批量导入**：「添加服务器」左下角的「批量粘贴多个服务器」，接受 MCP 介绍页的 `mcpServers` 配置（也接受单条），`type` 会自动映射到传输。
 
-That route serves a catalog the Host keeps for every server: the names and
-descriptions returned by one `tools/list`, cached in memory and in
-`$DSH_HOME/cache/dsh-kjsjs-mcp/tool-catalog.json` (stale entries are re-read
-after five minutes). Expanding a row therefore paints from the cache instead of
-waiting for a handshake, and a DSH restart starts from the catalog the previous
-run wrote. The cache refreshes itself in three cases: once at startup for every
-enabled server whose entry is missing or older than that window, when a live
-connection reports a different tool count (an MCP
-`tools/list_changed`, a reconnect, or a restart), and after a configuration
-change. **Refresh** forces a re-read on demand; a row whose catalog and live
-tool count disagree also offers **Restart**, which is what makes the model pick
-up tools the server added without notifying. A server whose headers use
-`${credential:...}` templates, or a page that cannot reach the route, falls back
-to a probe with names only.
+**查看工具**：展开服务器行即可看到工具与描述。目录缓存在 `$DSH_HOME/cache/dsh-kjsjs-mcp/tool-catalog.json`（只存 URL、工具名和描述，不含请求头与密钥），新鲜期 5 分钟，并在启动、已连接服务器的工具数变化、配置改动和点「刷新」时更新。目录与模型挂载的工具数不一致时，面板会提示并提供「重启」。stdio 服务器、请求头使用凭据模板的服务器会回退到 probe，只列工具名。
 
-## Scope and limitations
+## 存储与限制
 
-- Streamable HTTP transport only (the entry shape keeps a `transport` field for
-  future stdio support).
-- Servers are stored in the global `dsh-mcp-manager` `servers` configuration,
-  so they also appear in the standard MCP settings form and persist in the
-  active profile.
-- Connection, reconnect, timeout, and tool registration are handled entirely by
-  the built-in `dsh-mcp-client` / `dsh-mcp-manager`; this plugin only provides
-  the management surface and the configuration write path.
+- 条目存放在 `dsh-mcp-manager` 的 `servers` 配置里，随 profile 持久化，标准 MCP 设置表单也能看到。
+- 只支持 Streamable HTTP 与 stdio，SSE 会在导入时明确报错。
+- 工具目录只读；启动时的后台刷新会给每台启用服务器各开一次 `tools/list` 连接。
 
-## License
+## 许可证
 
 MIT
