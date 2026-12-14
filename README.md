@@ -31,16 +31,22 @@ Headers are entered one per line as `Header: value`. Secret values can reference
 the credentials provider instead of being stored in plain text, e.g.
 `Authorization: Bearer ${credential:MY_TOKEN}`.
 
-**Edit JSON** accepts a config pasted straight from an MCP page — either the
+Adding and editing share one editor: a form with the main fields, and the
+complete entry as JSON directly below it. The form edits what someone usually
+touches — name, URL, headers, enabled (a stdio entry edits its `command` and
+`args` in the JSON instead) — while the JSON always holds every field, including
+ones an older config still carries (`type`, say) and ones the form has no input
+for (`toolCallTimeoutMs`, `reconnect`, …). Nothing stored is ever out of sight,
+and a save from either pane keeps all of it: a valid JSON edit is applied to the
+form when the field loses focus, a form edit rewrites the JSON, and an invalid
+JSON is reported inline without discarding what was typed.
+
+**Paste several servers** in the Add dialog opens the batch importer, which
+accepts a config copied from an MCP page — the
 `{ "mcpServers": { "<name>": { … } } }` envelope or a single entry. `type` is
 mapped to the transport (`http` → streamable HTTP, `stdio` keeps its command),
-unknown fields such as `toolCallTimeoutMs` and `reconnect` are kept, and the
-name field is a display name: leave it empty to use the key from the pasted JSON.
-
-Editing an existing server shows the whole stored entry: the JSON view holds
-every field, including the ones an older config still carries (`type`, say), and
-the form names the fields it has no input for, so a save from either view keeps
-them. A config pasted into the import box is normalized on the way in.
+unknown fields are kept, and the name field is a display name: leave it empty to
+use the key from the pasted JSON.
 
 Expand a server row (the ▸, or its tool count) to list the tools it advertises,
 each with its description. The manager Remote carries tool names only, so the
