@@ -6,7 +6,16 @@
  * each enabled server with the built-in `ctx.mcpManager`, which mounts the
  * `dsh-mcp-client` instance, connects, and publishes the tools. The client
  * half only writes that config and reads manager status/probe/restart.
+ *
+ * Alongside the fleet the plugin keeps a tool catalog per server: names with
+ * descriptions, fetched by the plugin itself and cached in memory and on disk.
+ * The Web UI reads that catalog over a loopback route, so expanding a server
+ * row paints from the cache instead of waiting for a fresh `tools/list`
+ * handshake, and a restart of DSH starts from the last catalog it wrote.
  */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import z from '@deepseek-ai/schemastery'
 
 /** One managed server entry; flat like the manager's, validated cross-field by the manager. */
@@ -67,28 +76,118 @@ export function parseMcpBody(text) {
   return null
 }
 
-/** Cache one catalog per server; a refresh within this window is served locally. */
-const CATALOG_TTL_MS = 60_000
-const catalogCache = new Map()
+/** Version of the on-disk catalog shape; a different one is discarded, not migrated. */
+export const CATALOG_VERSION = 1
+
+/** A cached catalog younger than this is served without asking the server again. */
+export const CATALOG_TTL_MS = 5 * 60_000
+
+/** Upper bounds applied when reading the cache file back. */
+const MAX_CACHED_SERVERS = 100
+const MAX_CACHED_TOOLS = 500
+
+/** Names the manager accepts, and the only keys the cache keeps. */
+const SERVER_NAME_RE = /^[A-Za-z0-9_-]{1,32}$/
+
+/**
+ * Where the catalog cache lives.
+ *
+ * `DSH_HOME` is the user's DSH directory (it already holds `cache/` for other
+ * plugins); `DSH_KJSJS_MCP_CATALOG` overrides the whole path, which is what the
+ * tests use so they never touch a real profile.
+ * @param env - environment to read; defaults to this process's.
+ * @returns absolute path of the cache file.
+ */
+export function catalogFilePath(env = process.env) {
+  const override = env.DSH_KJSJS_MCP_CATALOG
+  if (override) return override
+  const home = env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  return path.join(home, 'cache', 'dsh-kjsjs-mcp', 'tool-catalog.json')
+}
+
+/** One server's cached catalog. */
+function normalizeRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const at = Number(value.at)
+  if (!Number.isFinite(at) || at <= 0) return null
+  const url = typeof value.url === 'string' ? value.url : ''
+  if (!Array.isArray(value.tools)) return null
+  const tools = []
+  for (const tool of value.tools.slice(0, MAX_CACHED_TOOLS)) {
+    if (!tool || typeof tool !== 'object') continue
+    if (typeof tool.name !== 'string' || !tool.name) continue
+    tools.push({ name: tool.name, description: typeof tool.description === 'string' ? tool.description : '' })
+  }
+  return { at, url, tools }
+}
+
+/**
+ * Read one cache file. Anything unrecognized is dropped rather than repaired:
+ * a catalog is a cache, so a stale or foreign file only costs one refresh.
+ * @param text - file contents.
+ * @returns server name → record, empty for an unusable file.
+ */
+export function parseCatalog(text) {
+  let parsed
+  try { parsed = JSON.parse(String(text || '')) } catch { return {} }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+  if (parsed.version !== CATALOG_VERSION) return {}
+  const servers = parsed.servers
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return {}
+  const out = {}
+  for (const name of Object.keys(servers).slice(0, MAX_CACHED_SERVERS)) {
+    if (!SERVER_NAME_RE.test(name)) continue
+    const record = normalizeRecord(servers[name])
+    if (record) out[name] = record
+  }
+  return out
+}
+
+/** Serialize the cache file for `records` (server name → record). */
+export function serializeCatalog(records) {
+  const servers = {}
+  for (const name of Object.keys(records).slice(0, MAX_CACHED_SERVERS)) {
+    if (!SERVER_NAME_RE.test(name)) continue
+    const record = normalizeRecord(records[name])
+    if (record) servers[name] = record
+  }
+  return JSON.stringify({ version: CATALOG_VERSION, servers }, null, 2)
+}
+
+/**
+ * Whether a cached catalog is older than the refresh window.
+ * @param at - epoch milliseconds of the last successful fetch.
+ * @param now - current time, injectable for tests.
+ * @param ttl - freshness window.
+ */
+export function catalogIsStale(at, now = Date.now(), ttl = CATALOG_TTL_MS) {
+  const stamp = Number(at)
+  if (!Number.isFinite(stamp) || stamp <= 0) return true
+  return now - stamp >= ttl
+}
 
 /**
  * Read a server's tools, descriptions included, by asking the endpoint itself.
  *
- * The Host tool registry lists only globally registered tools, and an MCP
- * client registers its tools per agent scope, so a settings route cannot see
- * them there. `tools/list` is the same call the manager's own probe makes, so
- * this costs one extra connection and returns the descriptions a probe drops.
+ * The Host tool registry lists only globally registered tools, so a settings
+ * route cannot enumerate a server's tools from it; `tools/list` is the same
+ * call the manager's own probe makes, so this costs one connection and returns
+ * the descriptions a probe drops.
+ *
+ * A server whose headers use `${credential:...}` templates is refused instead
+ * of reported as tool-less: only the manager can resolve those, and the caller
+ * falls back to a probe that does.
  */
-async function fetchCatalog(entry, server) {
+async function fetchCatalog(entry) {
   const url = (entry && entry.url) || ''
-  if (!url) return []
+  if (!url) throw new Error('no endpoint URL is configured for this server')
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   }
   for (const [key, value] of Object.entries((entry && entry.headers) || {})) {
     // A credential template must be resolved by the manager, not guessed here.
-    if (String(value).includes('${credential:')) return []
+    if (String(value).includes('${credential:')) throw new Error('this server resolves credentials through the manager; use Test to list its tools')
     headers[key] = String(value)
   }
 
@@ -122,6 +221,7 @@ async function fetchCatalog(entry, server) {
   const raw = payload && payload.result && Array.isArray(payload.result.tools) ? payload.result.tools : []
   const tools = raw
     .filter(tool => tool && typeof tool.name === 'string' && tool.name)
+    .slice(0, MAX_CACHED_TOOLS)
     .map(tool => ({
       name: tool.name,
       description: typeof tool.description === 'string' ? tool.description : '',
@@ -130,13 +230,107 @@ async function fetchCatalog(entry, server) {
   return tools
 }
 
-/** Cached catalog for one configured server. */
-async function catalogFor(entry, server) {
-  const cached = catalogCache.get(server)
-  if (cached && Date.now() - cached.at < CATALOG_TTL_MS) return cached.tools
-  const tools = await fetchCatalog(entry, server)
-  catalogCache.set(server, { at: Date.now(), tools })
-  return tools
+/** Delay before the first background refresh of the process. */
+const WARM_DELAY_MS = 3_000
+/** Extra stagger per server, so a fleet of slow servers is not asked at once. */
+const WARM_STAGGER_MS = 1_500
+/** Debounce for a status-driven refresh, long enough to coalesce a restart. */
+const DRIFT_DELAY_MS = 800
+
+/**
+ * In-memory catalog with a debounced, atomic write to disk.
+ *
+ * One instance per plugin load. Reads never touch the network: a miss is
+ * reported to the caller, which decides whether to wait for a refresh. A
+ * refresh is deduplicated per server, so a route request, a status change, and
+ * the startup warm-up that land together still open one connection.
+ * @param ctx - plugin context, for logging.
+ */
+function createCatalogStore(ctx) {
+  /** server name → { at, url, tools }. */
+  const records = new Map()
+  /** server name → in-flight refresh promise. */
+  const refreshes = new Map()
+  /** server name → pending background-refresh timer. */
+  const timers = new Map()
+  const file = catalogFilePath()
+
+  try {
+    const text = fs.readFileSync(file, 'utf8')
+    for (const [name, record] of Object.entries(parseCatalog(text))) records.set(name, record)
+  } catch (error) {
+    if (error && error.code !== 'ENOENT') ctx.logger.warn('custom-mcp: ignoring the tool catalog cache: %s', error.message)
+  }
+
+  function pendingSave() {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      const temporary = file + '.tmp'
+      fs.writeFileSync(temporary, serializeCatalog(Object.fromEntries(records)))
+      fs.renameSync(temporary, file)
+    } catch (error) {
+      // A cache that cannot be written is still a working cache in memory.
+      ctx.logger.warn('custom-mcp: cannot write the tool catalog cache: %s', error && error.message)
+    }
+  }
+
+  const store = {
+    /** The cached record for one server, if any. */
+    get(name) { return records.get(name) },
+    /** Drop one server's record, for a removed entry or a changed endpoint. */
+    drop(name) {
+      const timer = timers.get(name)
+      if (timer) { clearTimeout(timer); timers.delete(name) }
+      if (records.delete(name)) pendingSave()
+    },
+    /** Every cached server name, for the reconciliation pass. */
+    names() { return [...records.keys()] },
+    stale(record) { return record ? catalogIsStale(record.at) : true },
+    /**
+     * Fetch one server's catalog now. Concurrent callers share one attempt.
+     * @param name - server key.
+     * @param entry - its configuration.
+     * @returns the fetched tools, also stored and written to disk.
+     */
+    refresh(name, entry) {
+      const running = refreshes.get(name)
+      if (running) return running
+      const timer = timers.get(name)
+      if (timer) { clearTimeout(timer); timers.delete(name) }
+      const attempt = fetchCatalog(entry).then((tools) => {
+        records.set(name, { at: Date.now(), url: (entry && entry.url) || '', tools })
+        pendingSave()
+        return tools
+      }).finally(() => { refreshes.delete(name) })
+      refreshes.set(name, attempt)
+      return attempt
+    },
+    /**
+     * Refresh one server in the background, coalescing rapid requests.
+     * @param name - server key.
+     * @param entry - its configuration.
+     * @param delayMs - debounce window.
+     */
+    refreshLater(name, entry, delayMs = DRIFT_DELAY_MS) {
+      if (refreshes.has(name)) return
+      const timer = timers.get(name)
+      if (timer) clearTimeout(timer)
+      const handle = setTimeout(() => {
+        timers.delete(name)
+        store.refresh(name, entry).catch((error) => {
+          ctx.logger.warn('custom-mcp: refreshing the tool catalog of "%s" failed: %s', name, error && error.message)
+        })
+      }, delayMs)
+      if (typeof handle.unref === 'function') handle.unref()
+      timers.set(name, handle)
+    },
+    /** Cancel pending timers; called when the plugin unloads. */
+    dispose() {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    },
+  }
+  return store
 }
 
 /**
@@ -169,12 +363,22 @@ export function apply(ctx, config) {
   /** name → { dispose, snapshot } for every server registered on this plugin's life. */
   const registered = new Map()
   let reconciling = false
+  const catalog = createCatalogStore(ctx)
+
+  const serversOf = () => config.servers.get() || {}
 
   const reconcile = (reason) => {
     if (reconciling) return
     reconciling = true
     try {
-      const servers = config.servers.get() || {}
+      const servers = serversOf()
+      // A removed entry takes its catalog with it; a changed endpoint means the
+      // cached tools describe something else.
+      for (const name of catalog.names()) {
+        const entry = servers[name]
+        if (!entry) catalog.drop(name)
+        else if ((entry.url || '') !== ((catalog.get(name) || {}).url || '')) catalog.drop(name)
+      }
       // Drop entries that disappeared or were disabled.
       for (const [name, record] of [...registered]) {
         const entry = servers[name]
@@ -202,9 +406,52 @@ export function apply(ctx, config) {
           ctx.logger.warn('custom-mcp: register "%s" failed: %s', name, error && error.message)
         }
       }
+      // A newly written or renamed entry has no catalog yet: fetch it in the
+      // background instead of waiting for the panel to be expanded.
+      if (reason !== 'initial') {
+        for (const [name, entry] of Object.entries(servers)) {
+          if (!entry || entry.enabled === false || !entry.url) continue
+          if (catalog.get(name)) continue
+          catalog.refreshLater(name, entry)
+        }
+      }
     } finally {
       reconciling = false
     }
+  }
+
+  /**
+   * Answer the Web UI's catalog request.
+   *
+   * A cache hit returns immediately, so expanding a row paints at once; a stale
+   * hit also starts a background refresh and, with `wait=1`, blocks until that
+   * refresh settles. `refresh=1` forces the fetch and is what the Refresh button
+   * sends. A failed forced refresh keeps the previous tools and reports why.
+   */
+  async function catalogPayload(server, entry, options) {
+    const endpoint = (entry && entry.url) || ''
+    const cached = catalog.get(server)
+    if (cached && cached.url !== endpoint) catalog.drop(server)
+    const known = catalog.get(server)
+
+    const attempt = options.force || known === undefined
+    if (attempt) {
+      try {
+        const tools = await catalog.refresh(server, entry)
+        return { server, tools, at: catalog.get(server).at, stale: false }
+      } catch (error) {
+        if (!known) throw error
+        return { server, tools: known.tools, at: known.at, stale: true, error: (error && error.message) || 'catalog refresh failed' }
+      }
+    }
+
+    const stale = catalog.stale(known)
+    if (stale) catalog.refreshLater(server, entry)
+    if (options.wait && stale) {
+      try { await catalog.refresh(server, entry) } catch { /* keep the cached tools */ }
+    }
+    const record = catalog.get(server) || known
+    return { server, tools: record.tools, at: record.at, stale: catalog.stale(record) }
   }
 
   ctx.effect(() => () => {
@@ -213,6 +460,8 @@ export function apply(ctx, config) {
     }
     registered.clear()
   }, 'custom-mcp: server registrations')
+
+  ctx.effect(() => () => { catalog.dispose() }, 'custom-mcp: catalog timers')
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
@@ -229,22 +478,32 @@ export function apply(ctx, config) {
         return
       }
       let server = ''
+      let forced = false
+      let waited = false
       try {
-        server = new URL(req.url || '/', 'http://localhost').searchParams.get('server') || ''
+        const query = new URL(req.url || '/', 'http://localhost').searchParams
+        server = query.get('server') || ''
+        forced = query.get('refresh') === '1'
+        waited = query.get('wait') === '1'
       } catch {
         server = ''
       }
-      if (!/^[A-Za-z0-9_-]{1,32}$/.test(server)) {
+      if (!SERVER_NAME_RE.test(server)) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' })
         res.end(JSON.stringify({ error: 'invalid server name' }))
         return
       }
+      const entry = serversOf()[server]
+      if (!entry) {
+        res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: 'unknown server' }))
+        return
+      }
       let body
       try {
-        const entry = (config.servers.get() || {})[server]
-        body = JSON.stringify({ server, tools: await catalogFor(entry, server) })
+        body = JSON.stringify(await catalogPayload(server, entry, { force: forced, wait: waited }))
       } catch (error) {
-        res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' })
         res.end(JSON.stringify({ error: (error && error.message) || 'catalog failed' }))
         return
       }
@@ -263,4 +522,37 @@ export function apply(ctx, config) {
     if (fiber === ctx.fiber) reconcile('config change')
     return raw
   })
+
+  // A live connection reports how many tools it registered. A different count
+  // than the cached catalog means the server relisted its tools — an MCP
+  // `tools/list_changed`, a reconnect, or a restart — so re-read descriptions
+  // in the background. On-demand servers register one loader tool instead, so
+  // their status count says nothing about the catalog. The manager emits this
+  // on the shared Host event bus, so a plain listener hears it.
+  ctx.on('mcp-manager/status', (name, status) => {
+    if (typeof name !== 'string' || !status || status.state !== 'connected') return
+    const entry = serversOf()[name]
+    if (!entry || entry.toolLoading === 'on-demand') return
+    const count = Number(status.toolCount)
+    if (!Number.isFinite(count) || count <= 0) return
+    const known = catalog.get(name)
+    if (known && known.tools.length === count) return
+    catalog.refreshLater(name, entry)
+  })
+
+  // Warm the catalog once per process so the first panel open — and the first
+  // start after a DSH upgrade — shows tools without a handshake.
+  // `DSH_KJSJS_MCP_WARM_DELAY_MS` is a test seam: the suite counts connections.
+  const warmDelay = Number(process.env.DSH_KJSJS_MCP_WARM_DELAY_MS) || WARM_DELAY_MS
+  const warmTimer = setTimeout(() => {
+    Object.entries(serversOf()).forEach(([name, entry], index) => {
+      if (!entry || entry.enabled === false || !entry.url) return
+      // A connection that settled during startup may already have refreshed it.
+      const known = catalog.get(name)
+      if (known && !catalog.stale(known)) return
+      catalog.refreshLater(name, entry, index * WARM_STAGGER_MS)
+    })
+  }, warmDelay)
+  if (typeof warmTimer.unref === 'function') warmTimer.unref()
+  ctx.effect(() => () => clearTimeout(warmTimer), 'custom-mcp: catalog warm-up')
 }

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Custom MCP servers",
-    "description": "Manage custom MCP servers over Streamable HTTP. Add, edit, test, enable, disable, restart, and remove servers from Settings; their tools appear to the model as mcp__<name>__<tool>. Credentials can be referenced as ${credential:NAME} header templates."
+    "description": "Manage custom MCP servers over Streamable HTTP. Add, edit, test, enable, disable, restart, and remove servers from Settings or from the MCP servers page in the left navigation; their tools appear to the model as mcp__<name>__<tool>. Credentials can be referenced as ${credential:NAME} header templates."
   }
 }

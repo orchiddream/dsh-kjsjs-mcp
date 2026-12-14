@@ -31,13 +31,13 @@ const extracted = [
   slice('    /** Transport names accepted', '    function parseImport(text, t)'),
   slice('    function parseImport(text, t)', '    function unwrapQuotes(value) {'),
   slice('    function unwrapQuotes(value) {', '    function statusInfo('),
-  'export { splitServers, resolveSource, normalizeEntry, buildEntry, parseImport, parseHeaders, headersToText };',
+  'export { splitServers, resolveSource, normalizeEntry, buildEntry, mergeForm, hiddenFields, parseImport, parseHeaders, headersToText };',
 ].join('\n');
 
 const dir = mkdtempSync(join(tmpdir(), 'cmm-test-'));
 const modPath = join(dir, 'extracted.mjs');
 writeFileSync(modPath, extracted, 'utf8');
-const { buildEntry, parseImport, resolveSource } = await import(pathToFileURL(modPath).href);
+const { buildEntry, mergeForm, hiddenFields, parseImport, resolveSource } = await import(pathToFileURL(modPath).href);
 rmSync(dir, { recursive: true, force: true });
 
 const t = key => key;
@@ -62,8 +62,8 @@ ok('envelope paste takes the name from the JSON key', () => {
   assert.equal(buildEntry(asDraft(pasted), t).name, 'sop-contracts');
 });
 
-ok('type "http" becomes streamable-http and the envelope is gone', () => {
-  const { entry } = buildEntry(asDraft(pasted), t);
+ok('a pasted config is normalized: type "http" becomes streamable-http', () => {
+  const entry = parseImport(JSON.stringify(pasted), t)['sop-contracts'];
   assert.equal(entry.transport, 'streamable-http');
   assert.equal(entry.type, undefined);
   assert.equal(entry.mcpServers, undefined);
@@ -166,6 +166,67 @@ ok('quotes are stripped from header lines typed into the form', () => {
 ok('a value that merely starts with a quote is left alone', () => {
   const r = buildEntry({ mode: 'form', name: 'x', url: 'http://h/mcp', headersText: 'X-Note: "a" and "b"', enabled: true }, t);
   assert.equal(r.entry.headers['X-Note'], '"a" and "b"');
+});
+
+// The edit form only has inputs for a few fields. Everything else lives in the
+// stored entry and must come back unchanged, or editing silently drops it —
+// the JSON view used to be rebuilt from the form and lost it too. `type` is the
+// field a config written with an older version still carries.
+const stored = {
+  transport: 'streamable-http',
+  type: 'http',
+  url: 'https://example.invalid/mcp',
+  headers: { Authorization: 'Bearer abc' },
+  enabled: true,
+  toolCallTimeoutMs: 120000,
+  reconnect: { tries: 2 },
+  startupTimeoutMs: 20000,
+};
+
+ok('form save keeps the fields the form has no input for', () => {
+  const { entry } = buildEntry({
+    mode: 'form',
+    name: 'sop-contracts',
+    base: stored,
+    url: 'https://example.invalid/mcp2',
+    headersText: 'Authorization: Bearer abc',
+    enabled: true,
+  }, t);
+  assert.equal(entry.url, 'https://example.invalid/mcp2');
+  assert.equal(entry.type, 'http');
+  assert.equal(entry.toolCallTimeoutMs, 120000);
+  assert.deepEqual(entry.reconnect, { tries: 2 });
+  assert.equal(entry.startupTimeoutMs, 20000);
+});
+
+ok('switching to JSON shows the whole entry, in stored order', () => {
+  const json = mergeForm(stored, { url: stored.url, headersText: 'Authorization: Bearer abc', enabled: true });
+  assert.deepEqual(Object.keys(json), ['transport', 'type', 'url', 'headers', 'enabled', 'toolCallTimeoutMs', 'reconnect', 'startupTimeoutMs']);
+  assert.equal(json.toolCallTimeoutMs, 120000);
+});
+
+ok('a save from the JSON view stores what the view showed', () => {
+  const { entry } = buildEntry({ mode: 'json', name: 'sop-contracts', jsonText: JSON.stringify(stored) }, t);
+  assert.equal(entry.type, 'http');
+  assert.equal(entry.toolCallTimeoutMs, 120000);
+  assert.deepEqual(entry.reconnect, { tries: 2 });
+});
+
+ok('the form names the fields it cannot show', () => {
+  assert.deepEqual(hiddenFields(stored), ['type', 'toolCallTimeoutMs', 'reconnect', 'startupTimeoutMs']);
+  assert.deepEqual(hiddenFields(undefined), []);
+});
+
+ok('a clean entry has nothing hidden', () => {
+  assert.deepEqual(hiddenFields({ transport: 'streamable-http', url: 'http://h/mcp', headers: {}, enabled: true }), []);
+});
+
+ok('a stdio entry keeps its command and transport through the form', () => {
+  const base = { transport: 'stdio', command: 'npx', args: ['-y', 'x'], enabled: true };
+  const { entry } = buildEntry({ mode: 'form', name: 'x', base, url: '', headersText: '', enabled: true }, t);
+  assert.equal(entry.transport, 'stdio');
+  assert.equal(entry.command, 'npx');
+  assert.deepEqual(entry.args, ['-y', 'x']);
 });
 
 console.log('\n' + passed + ' assertions passed');

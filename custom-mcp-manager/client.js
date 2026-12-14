@@ -47,7 +47,8 @@ window.__ModuleLoader__.load({
       pickServer: 'The JSON holds several servers; name the one to edit',
       jsonMode: 'Edit JSON',
       formMode: 'Back to form',
-      jsonHint: 'Paste the full server entry as JSON. Extra fields such as startupTimeoutMs, toolCallTimeoutMs, and reconnect are supported.',
+      jsonHint: 'Paste the full server entry as JSON. Extra fields such as startupTimeoutMs, toolCallTimeoutMs, and reconnect are supported, and are kept when you switch back to the form.',
+      extrasKept: 'Also kept from the JSON: ',
       jsonInvalid: 'Invalid JSON',
       importTitle: 'Manual configuration',
       importHint: 'Paste MCP server config JSON from an MCP page (the "mcpServers" format). Multiple servers are imported at once.',
@@ -63,6 +64,9 @@ window.__ModuleLoader__.load({
       toolsTruncated: 'The server advertises more tools than are shown.',
       refreshTools: 'Refresh',
       toolsCached: 'cached at',
+      toolsRefreshing: 'Refreshing…',
+      toolsStale: 'outdated',
+      toolsDrift: 'The server now lists a different set of tools than the model has mounted.',
       toolsRaw: 'Raw tool names; the model sees them as mcp__<name>__<tool>.',
     };
 
@@ -106,7 +110,8 @@ window.__ModuleLoader__.load({
       pickServer: '这段 JSON 里有多台服务器，请指明要编辑哪一台',
       jsonMode: '编辑 JSON',
       formMode: '返回表单',
-      jsonHint: '粘贴完整服务器配置 JSON。支持额外字段（startupTimeoutMs、toolCallTimeoutMs、reconnect…）。',
+      jsonHint: '粘贴完整服务器配置 JSON。支持额外字段（startupTimeoutMs、toolCallTimeoutMs、reconnect…），切回表单后仍会保留。',
+      extrasKept: '另外保留的 JSON 字段：',
       jsonInvalid: 'JSON 无效',
       importTitle: '手动配置',
       importHint: '请从 MCP Servers 的介绍页面复制配置 JSON（mcpServers 格式，可一次导入多个），粘贴到输入框中。',
@@ -122,11 +127,17 @@ window.__ModuleLoader__.load({
       toolsTruncated: '该服务器的工具多于显示数量。',
       refreshTools: '刷新',
       toolsCached: '缓存于',
+      toolsRefreshing: '正在更新…',
+      toolsStale: '已过期',
+      toolsDrift: '服务端工具与模型当前挂载的不一致。',
       toolsRaw: '以上为原始工具名，模型看到的是 mcp__<名称>__<工具>。',
     };
 
     const CSS = `
 .cmm-section{max-width:720px;display:flex;flex-direction:column;gap:12px;color:var(--dsw-alias-label-primary)}
+.cmm-page{box-sizing:border-box;height:100%;min-height:0;overflow:auto;display:flex;justify-content:center;padding:24px 24px 40px;scrollbar-gutter:stable}
+.cmm-pageInner{width:100%;max-width:960px;display:flex;justify-content:center}
+.cmm-pageInner .cmm-section{margin:0 auto}
 .cmm-title{margin:0;font-size:16px;font-weight:500;line-height:24px;color:var(--dsw-alias-label-primary)}
 .cmm-intro{margin:0;font-size:14px;line-height:22px;color:var(--dsw-alias-label-tertiary)}
 .cmm-msg{margin:0;font-size:12px;line-height:18px}
@@ -299,16 +310,28 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
          * manager Remote carries names only, so this is the only way the page
          * can show what a tool does. Throws when the route is unreachable (for
          * example an Electron file:// page), and the caller falls back to probe.
+         *
+         * The route answers from a cache the Host keeps on disk, so a plain
+         * call paints at once. `refresh` forces a new `tools/list`, and `wait`
+         * blocks until an outdated cache has been re-read.
+         * @param server - server key.
+         * @param options - `refresh` and/or `wait`.
+         * @returns the payload: tools, the epoch ms they were read at, and
+         *   whether they are older than the refresh window, plus a refresh
+         *   error when a forced refresh failed against a usable cache.
          */
-        async catalog(server) {
-          const res = await fetch(TOOLS_ROUTE + '?server=' + encodeURIComponent(server), {
+        async catalog(server, options) {
+          const params = new URLSearchParams({ server });
+          if (options && options.refresh) params.set('refresh', '1');
+          if (options && options.wait) params.set('wait', '1');
+          const res = await fetch(TOOLS_ROUTE + '?' + params.toString(), {
             headers: { Accept: 'application/json' },
             cache: 'no-store',
           });
           if (!res.ok) throw new Error('catalog HTTP ' + res.status);
           const data = await res.json();
           if (!data || !Array.isArray(data.tools)) throw new Error('catalog payload');
-          return data.tools;
+          return data;
         },
         watch(onList, onError) {
           const ac = new AbortController();
@@ -379,8 +402,14 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
      * Normalize one entry: derive the transport from `type`/`transport`, coerce
      * header values to strings, and keep every other field (startupTimeoutMs,
      * toolCallTimeoutMs, reconnect, …) so nothing pasted is silently dropped.
+     * @param source - the raw entry.
+     * @param t - locale lookup.
+     * @param options.faithful - editing an existing entry rather than importing
+     *   a pasted one: keep `type` and `name` as they are, so the JSON view shows
+     *   what is stored and a save stores what the view showed.
      */
-    function normalizeEntry(source, t) {
+    function normalizeEntry(source, t, options) {
+      const faithful = !!(options && options.faithful);
       if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error(t('importInvalid'));
       const entry = { ...source };
       const url = (entry.url || '').toString().trim();
@@ -390,8 +419,10 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       else if (!url) throw new Error(t('invalidUrl'));
       else if (declared === 'sse') throw new Error(t('sseUnsupported'));
       else entry.transport = TRANSPORTS[declared] || 'streamable-http';
-      delete entry.type;
-      delete entry.name;
+      if (!faithful) {
+        delete entry.type;
+        delete entry.name;
+      }
       if (url) entry.url = url;
       if (entry.headers && typeof entry.headers === 'object' && !Array.isArray(entry.headers)) {
         const headers = {};
@@ -408,6 +439,39 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       return entry;
     }
 
+    /** The keys the form edits itself; every other key of an entry is kept verbatim. */
+    const FORM_FIELDS = ['transport', 'url', 'headers', 'enabled'];
+
+    /**
+     * Keys the form cannot show. They live only in the JSON view, so the form
+     * names them instead of letting them disappear from sight.
+     * @param base - the entry the editor was opened with.
+     */
+    function hiddenFields(base) {
+      if (!base || typeof base !== 'object' || Array.isArray(base)) return [];
+      return Object.keys(base).filter(key => FORM_FIELDS.indexOf(key) < 0);
+    }
+
+    /**
+     * Merge the form values into the entry they were opened from. Every field
+     * the form does not edit (type, startupTimeoutMs, toolCallTimeoutMs,
+     * reconnect, …) comes back untouched and in place, so switching to JSON
+     * shows the whole entry and saving from the form never drops one.
+     * @param base - the stored entry, if the editor was opened from one.
+     * @param d - the draft holding the form fields.
+     */
+    function mergeForm(base, d) {
+      const source = base && typeof base === 'object' && !Array.isArray(base) ? base : {};
+      const entry = { ...source };
+      if (entry.transport === undefined) entry.transport = 'streamable-http';
+      const url = (d.url || '').trim();
+      if (url) entry.url = url; else delete entry.url;
+      const headers = parseHeaders(d.headersText);
+      if (Object.keys(headers).length > 0) entry.headers = headers; else delete entry.headers;
+      entry.enabled = !!d.enabled;
+      return entry;
+    }
+
     /**
      * Build the entry to save.
      * @returns `{ name, entry }`, where `name` is the config key to file it under.
@@ -415,14 +479,11 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
     function buildEntry(d, t) {
       if (d.mode === 'json') {
         const { name, raw } = resolveSource(d, t);
-        return { name, entry: normalizeEntry(raw, t) };
+        return { name, entry: normalizeEntry(raw, t, { faithful: true }) };
       }
-      const url = (d.url || '').trim();
-      if (!url) throw new Error(t('invalidUrl'));
-      return {
-        name: (d.name || '').trim(),
-        entry: { transport: 'streamable-http', url, headers: parseHeaders(d.headersText), enabled: !!d.enabled },
-      };
+      const entry = mergeForm(d.base, d);
+      if (!entry.url && entry.transport !== 'stdio') throw new Error(t('invalidUrl'));
+      return { name: (d.name || '').trim(), entry };
     }
 
     function parseImport(text, t) {
@@ -720,6 +781,9 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           enabled: entry.enabled !== false,
           isNew: false,
           mode: 'form',
+          // The entry itself, so the JSON view and any form save keep the
+          // fields the form has no input for.
+          base: entry,
           jsonText: JSON.stringify(entry, null, 2),
         });
         setMessage(null);
@@ -750,47 +814,63 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
             url: raw.url || '',
             headersText: headersToText(raw.headers),
             enabled: raw.enabled !== false,
+            base: raw,
           });
         } else {
-          const entry = { transport: 'streamable-http', url: draft.url || '', headers: parseHeaders(draft.headersText || ''), enabled: !!draft.enabled };
-          setDraft({ ...draft, mode: 'json', jsonText: JSON.stringify(entry, null, 2) });
+          setDraft({ ...draft, mode: 'json', jsonText: JSON.stringify(mergeForm(draft.base, draft), null, 2) });
         }
       }
 
-      // A changed tool count means the server relisted its tools, so the cache is
-      // stale: drop it and let the panel re-read during use.
+      // A changed tool count means the server relisted its tools, so the catalog
+      // the panel shows is behind the model: re-read it. The Host also refreshes
+      // in the background on the same signal, so the two requests coalesce.
       useEffect(() => {
-        setToolCache(prev => {
-          let changed = false;
-          const next = { ...prev };
-          for (const name of Object.keys(prev)) {
-            const view = views.find(entry => entry.name === name);
-            if (!view || !view.status || view.status.state !== 'connected') continue;
-            const cached = prev[name];
-            const known = cached.tools ? cached.tools.length : (cached.names ? cached.names.length : null);
-            if (known !== null && known !== view.status.toolCount) {
-              delete next[name];
-              changed = true;
-            }
-          }
-          return changed ? next : prev;
-        });
+        for (const name of Object.keys(openTools)) {
+          if (!openTools[name]) continue;
+          const entry = config.servers[name] || {};
+          if (entry.toolLoading === 'on-demand') continue;
+          const view = views.find(item => item.name === name);
+          if (!view || !view.status || view.status.state !== 'connected') continue;
+          const cached = toolCache[name];
+          const known = cached ? (cached.tools ? cached.tools.length : (cached.names ? cached.names.length : null)) : null;
+          if (known !== null && known !== view.status.toolCount) loadTools(name);
+        }
       }, [views]);
 
       const names = Object.keys(config.servers || {});
 
       /**
-       * List one server's tools with descriptions. The Host route reads the tool
-       * registry, which is the only place a description exists; when that route
-       * is unreachable (an Electron page over file://), fall back to a probe,
-       * which returns names only. A probe connects, lists and closes without
+       * List one server's tools with descriptions.
+       *
+       * The Host keeps the catalog and serves it from a cache it also writes to
+       * disk, so a plain call paints at once and a catalog older than the
+       * refresh window is replaced when the Host's re-read lands (`wait`). The
+       * Refresh button forces that re-read instead. When the route is
+       * unreachable (an Electron page over file://), fall back to a probe, which
+       * returns names only; a probe connects, lists and closes without
        * registering anything, so it never disturbs a live connection.
+       * @param name - server key.
+       * @param options.refresh - force a new `tools/list`.
        */
-      async function loadTools(name) {
-        setToolCache(prev => ({ ...prev, [name]: { loading: true } }));
+      async function loadTools(name, options) {
+        const force = !!(options && options.refresh);
+        setToolCache(prev => ({
+          ...prev,
+          [name]: { ...(prev[name] || {}), loading: !prev[name], refreshing: true, error: null },
+        }));
         try {
-          const tools = await ops.catalog(name);
-          setToolCache(prev => ({ ...prev, [name]: { tools, at: Date.now() } }));
+          const data = await ops.catalog(name, force ? { refresh: true } : undefined);
+          setToolCache(prev => ({
+            ...prev,
+            [name]: { tools: data.tools, at: data.at, stale: !!data.stale, refreshing: false, error: data.error || null },
+          }));
+          if (!force && data.stale) {
+            const fresh = await ops.catalog(name, { wait: true });
+            setToolCache(prev => ({
+              ...prev,
+              [name]: { ...prev[name], tools: fresh.tools, at: fresh.at, stale: !!fresh.stale, refreshing: false, error: fresh.error || null },
+            }));
+          }
           return;
         } catch {
           // Fall through to the Remote, which can still list the tool names.
@@ -806,6 +886,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
                   serverInfo: res.serverInfo,
                   durationMs: res.durationMs,
                   at: Date.now(),
+                  refreshing: false,
                 }
               : { error: (res && res.message) || t('probeFail') },
           }));
@@ -820,16 +901,46 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         if (open && !toolCache[name]) loadTools(name);
       }
 
-      function toolPanel(name) {
+      /**
+       * The catalog panel for one expanded row.
+       * @param name - server key.
+       * @param status - its live status, for the drift notice.
+       */
+      function toolPanel(name, status) {
         const tools = toolCache[name];
-        const footer = h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-          h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: () => loadTools(name) }, t('refreshTools')),
+        const refreshing = !!(tools && tools.refreshing);
+        const footer = h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+          h('button', {
+            type: 'button',
+            className: 'cmm-btn cmm-btn--secondary',
+            disabled: refreshing,
+            onClick: () => loadTools(name, { refresh: true }),
+          }, refreshing ? t('toolsRefreshing') : t('refreshTools')),
           tools && tools.at ? h('span', { className: 'cmm-toolsNote' }, t('toolsCached') + ' ' + new Date(tools.at).toLocaleTimeString()) : null,
+          tools && tools.stale && !refreshing ? h('span', { className: 'cmm-toolsNote' }, t('toolsStale')) : null,
         );
+        // The catalog and the model can disagree: the server listed a new set
+        // after the live connection synced. Say so, and offer the one action
+        // that makes the model see it.
+        const entry = config.servers[name] || {};
+        const drift = tools && tools.tools && status && status.state === 'connected'
+          && entry.toolLoading !== 'on-demand'
+          && typeof status.toolCount === 'number'
+          && tools.tools.length !== status.toolCount
+          ? h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+              h('span', { className: 'cmm-toolsNote' }, t('toolsDrift')),
+              h('button', {
+                type: 'button',
+                className: 'cmm-btn cmm-btn--secondary',
+                disabled: busy === ('restart:' + name),
+                onClick: () => doRestart(name),
+              }, t('restart')),
+            )
+          : null;
         if (!tools || tools.loading) {
           return h('div', { className: 'cmm-tools' }, h('p', { className: 'cmm-toolsNote' }, t('toolsLoading')));
         }
-        if (tools.error) {
+        if (tools.error && !tools.tools) {
           return h('div', { className: 'cmm-tools' },
             h('p', { className: 'cmm-toolsNote cmm-toolsNote--error' }, tools.error),
             footer,
@@ -846,6 +957,8 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
                 )))
               : h('p', { className: 'cmm-toolsNote' }, t('toolsEmpty')),
             h('p', { className: 'cmm-toolsNote' }, t('toolsRaw')),
+            tools.error ? h('p', { className: 'cmm-toolsNote cmm-toolsNote--error' }, tools.error) : null,
+            drift,
             footer,
           );
         }
@@ -898,12 +1011,15 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
             h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: () => openEdit(name) }, t('edit')),
             h(Toggle, { checked: enabled, disabled: busy === ('toggle:' + name), onChange: v => doToggle(name, v) }),
           ),
-          open ? toolPanel(name) : null,
+          open ? toolPanel(name, status) : null,
         );
       });
 
       function editorFields(d) {
         const isJson = d.mode === 'json';
+        // Fields the form has no input for: name them, so an edit in the form
+        // does not look like it owns the whole entry.
+        const extras = isJson ? [] : hiddenFields(d.base);
         return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
           h('div', { className: 'cmm-field' },
             h('span', { className: 'cmm-label' }, t('name')),
@@ -929,6 +1045,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
                   h('input', { type: 'checkbox', checked: !!d.enabled, onChange: e => setDraft({ ...d, enabled: e.target.checked }) }),
                   t('enabled'),
                 ),
+                extras.length ? h('span', { className: 'cmm-hint' }, t('extrasKept') + extras.join(', ')) : null,
               ),
           h('div', null,
             h('button', { type: 'button', className: 'cmm-btn cmm-btn--secondary', onClick: toggleMode }, isJson ? t('formMode') : t('jsonMode')),
@@ -987,6 +1104,44 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       );
     }
 
+    /**
+     * The left column's glyph.
+     *
+     * The sidebar row asks for a square edge in pixels and the bundle draws it,
+     * so no icon name has to exist upstream. Geometry: a plug body with two
+     * pins and a cable, which is what "MCP server" reads as at 16px.
+     */
+    function SidebarIcon(props) {
+      const size = props && typeof props.size === 'number' ? props.size : 16;
+      return h('svg', {
+        width: size,
+        height: size,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': 'true',
+        style: { display: 'block' },
+      },
+        h('rect', { x: '3.4', y: '6.1', width: '6.4', height: '5.1', rx: '1.3', stroke: 'currentColor', strokeWidth: '1.2' }),
+        h('path', { d: 'M6.1 6.1V3.9M8.9 6.1V3.9', stroke: 'currentColor', strokeWidth: '1.2', strokeLinecap: 'round' }),
+        h('path', { d: 'M9.8 8.65h2.8', stroke: 'currentColor', strokeWidth: '1.2', strokeLinecap: 'round' }),
+      );
+    }
+
+    /**
+     * The manager page behind the sidebar row.
+     *
+     * The row and this page share one id: clicking the row selects the panel by
+     * id, and the `main` cell registered under the same key renders here. The
+     * page is sessionless, so it opens on the New Session page too.
+     */
+    function ManagerPanel(props) {
+      return h('div', { className: 'cmm-page' },
+        h('div', { className: 'cmm-pageInner' },
+          h(Section, { ops: props.ops, t: props.t }),
+        ),
+      );
+    }
+
     return {
       inject: ['slots', 'locale', 'remote', 'remote.settings', 'remote.mcpManager'],
       apply(ctx) {
@@ -1000,6 +1155,27 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           label: () => t('nav'),
           inject: () => ({ ops, t }),
         }, Section));
+        // The left column's row and the central page it opens: two halves under
+        // one id, which is what the sidebar's click (selectPanel(id)) pairs up.
+        // Additive: a shell without either seat simply never runs the callback,
+        // and a rejected registration must not take the Settings section down.
+        try {
+          ctx.slots.inject('main', () => ctx.slots.register({
+            name: 'main',
+            key: 'custom-mcp',
+            locale: NS,
+            inject: () => ({ ops, t }),
+          }, ManagerPanel));
+          ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+            name: 'sidebar.panellist',
+            id: 'custom-mcp',
+            order: 90,
+            label: () => t('nav'),
+            locale: NS,
+          }, SidebarIcon));
+        } catch (error) {
+          if (typeof console !== 'undefined') console.warn('[dsh-kjsjs-mcp] cannot add the sidebar entry', error);
+        }
       },
     };
   },

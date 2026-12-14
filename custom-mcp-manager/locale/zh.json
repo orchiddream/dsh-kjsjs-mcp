@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "自定义 MCP 服务器",
-    "description": "管理自定义 MCP 服务器（Streamable HTTP）。在设置中新增、编辑、测试、启用、停用、重启、删除服务器；其工具以 mcp__<名称>__<工具> 的形式提供给模型。请求头可用 ${credential:名称} 引用凭据。"
+    "description": "管理自定义 MCP 服务器（Streamable HTTP）。在设置中，或左侧导航的「MCP 服务器」页面里，新增、编辑、测试、启用、停用、重启、删除服务器；其工具以 mcp__<名称>__<工具> 的形式提供给模型。请求头可用 ${credential:名称} 引用凭据。"
   }
 }
