@@ -31,15 +31,15 @@ Headers are entered one per line as `Header: value`. Secret values can reference
 the credentials provider instead of being stored in plain text, e.g.
 `Authorization: Bearer ${credential:MY_TOKEN}`.
 
-Adding and editing share one editor: a form with the main fields, and the
-complete entry as JSON directly below it. The form edits what someone usually
-touches — name, URL, headers, enabled (a stdio entry edits its `command` and
-`args` in the JSON instead) — while the JSON always holds every field, including
-ones an older config still carries (`type`, say) and ones the form has no input
-for (`toolCallTimeoutMs`, `reconnect`, …). Nothing stored is ever out of sight,
-and a save from either pane keeps all of it: a valid JSON edit is applied to the
-form when the field loses focus, a form edit rewrites the JSON, and an invalid
-JSON is reported inline without discarding what was typed.
+Adding and editing share one editor with two tabs. **Form** holds the fields
+someone usually touches: name, transport (Streamable HTTP or stdio), the URL or
+the command and arguments, an enabled switch, and an **Advanced** block with the
+request headers and the per-call timeout. **JSON** always holds the complete
+entry, including fields an older config still carries (`type`, say) and ones the
+form has no input for (`reconnect`, `startupTimeoutMs`, …), so nothing stored is
+ever out of sight. Switching tabs carries the edits across: a form edit rewrites
+the JSON, a valid JSON edit is applied to the form when the field loses focus,
+and an invalid one is reported inline without discarding what was typed.
 
 **Paste several servers** in the Add dialog opens the batch importer, which
 accepts a config copied from an MCP page — the

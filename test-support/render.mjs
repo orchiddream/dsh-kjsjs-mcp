@@ -124,6 +124,12 @@ export const buttonWithText = (root, text) => nodes(root, node => node.type === 
   && node.props.className.indexOf('cmm-btn') >= 0
   && textOf(node) === text)[0];
 
+/** A Form/JSON tab button by its label. */
+export const tabButton = (root, text) => nodes(root, node => node.type === 'button'
+  && node.props && typeof node.props.className === 'string'
+  && node.props.className.indexOf('cmm-tab') === 0
+  && textOf(node) === text)[0];
+
 /**
  * Render the settings section with stubbed Remote operations.
  * @param spec.servers - the configured server map.

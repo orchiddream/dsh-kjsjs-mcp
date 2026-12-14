@@ -47,9 +47,21 @@ window.__ModuleLoader__.load({
       pickServer: 'The JSON holds several servers; name the one to edit',
       jsonAll: 'All fields (JSON)',
       jsonHint: 'The complete entry. Leaving the field applies it to the form when the JSON is valid.',
-      formHint: 'The form shows the main fields only.',
       extrasKept: 'Also kept from the JSON: ',
-      stdioHint: 'A stdio server: edit command, args, env, and cwd in the JSON below.',
+      tabForm: 'Form',
+      tabJson: 'JSON',
+      transport: 'Transport',
+      transportHttp: 'Streamable HTTP',
+      transportStdio: 'stdio',
+      command: 'Command',
+      args: 'Arguments',
+      argsHint: 'One argument per line.',
+      enabledHint: 'Let the model use this server.',
+      advanced: 'Advanced',
+      timeout: 'Timeout (ms)',
+      timeoutHint: 'Applied to each tool call and resource request.',
+      createHint: 'Configure how the model connects to this server.',
+      editHint: 'Edit this server. Stored fields stay visible in the JSON tab.',
       jsonInvalid: 'Invalid JSON',
       importTitle: 'Manual configuration',
       importHint: 'Paste MCP server config JSON from an MCP page (the "mcpServers" format). Multiple servers are imported at once.',
@@ -113,9 +125,21 @@ window.__ModuleLoader__.load({
       pickServer: '这段 JSON 里有多台服务器，请指明要编辑哪一台',
       jsonAll: '全部字段（JSON）',
       jsonHint: '这里是完整条目；JSON 合法时，失焦会同步回表单。',
-      formHint: '表单只显示主要字段。',
       extrasKept: '另外保留的 JSON 字段：',
-      stdioHint: 'stdio 服务器：command、args、env、cwd 请在下面的 JSON 中编辑。',
+      tabForm: '表单',
+      tabJson: 'JSON',
+      transport: '传输方式',
+      transportHttp: 'Streamable HTTP',
+      transportStdio: 'stdio',
+      command: '命令',
+      args: '参数',
+      argsHint: '每行一个参数。',
+      enabledHint: '允许模型使用这台服务器的工具。',
+      advanced: '高级选项',
+      timeout: '超时（毫秒）',
+      timeoutHint: '作用于每次工具调用和资源请求。',
+      createHint: '配置模型如何连接到这台服务器。',
+      editHint: '编辑这台服务器；表单未覆盖的字段在 JSON 页签中保持可见。',
       jsonInvalid: 'JSON 无效',
       importTitle: '手动配置',
       importHint: '请从 MCP Servers 的介绍页面复制配置 JSON（mcpServers 格式，可一次导入多个），粘贴到输入框中。',
@@ -186,6 +210,19 @@ window.__ModuleLoader__.load({
 .cmm-switch:disabled{opacity:.4;cursor:default}
 .cmm-field{display:flex;flex-direction:column;gap:6px}
 .cmm-label{font-size:12px;line-height:18px;font-weight:500;color:var(--dsw-alias-label-secondary)}
+.cmm-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cmm-select{box-sizing:border-box;width:100%;height:32px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);font:inherit;font-size:13px;line-height:20px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.cmm-select:focus{outline:none;border-color:var(--dsw-alias-state-business-primary)}
+.cmm-tabs{display:inline-flex;gap:2px;align-self:flex-start;padding:2px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-1)}
+.cmm-tab{height:28px;padding:0 16px;border:none;border-radius:var(--dsw-radius-sm);background:transparent;font:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.cmm-tab--on{background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.cmm-switchRow{display:flex;align-items:center;gap:12px;padding:10px 12px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md)}
+.cmm-switchText{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.cmm-switchTitle{font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary)}
+.cmm-advToggle{display:flex;align-items:center;gap:8px;width:100%;padding:10px 0 6px;border:none;border-top:.5px solid var(--dsw-alias-border-l2);background:transparent;font:inherit;font-size:13px;line-height:20px;color:var(--dsw-alias-label-primary);cursor:pointer;text-align:left}
+.cmm-advMeta{margin-left:auto;font-size:11px;line-height:16px;color:var(--dsw-alias-label-tertiary)}
+.cmm-advGlyph{flex:none;font-size:10px;color:var(--dsw-alias-label-tertiary)}
+.cmm-advBody{display:flex;flex-direction:column;gap:14px;padding-top:8px}
 .cmm-input{box-sizing:border-box;width:100%;padding:0 10px;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md);font:inherit;font-size:13px;line-height:20px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
 input.cmm-input{height:32px}
 textarea.cmm-input{padding:8px 10px;resize:vertical;font-family:inherit}
@@ -446,7 +483,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
     }
 
     /** The keys the form edits itself; every other key of an entry is kept verbatim. */
-    const FORM_FIELDS = ['transport', 'url', 'headers', 'enabled'];
+    const FORM_FIELDS = ['transport', 'url', 'headers', 'enabled', 'toolCallTimeoutMs', 'command', 'args'];
 
     /**
      * Keys the form cannot show. They live only in the JSON view, so the form
@@ -459,22 +496,52 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
     }
 
     /**
-     * Merge the form values into the entry they were opened from. Every field
-     * the form does not edit (type, startupTimeoutMs, toolCallTimeoutMs,
-     * reconnect, …) comes back untouched and in place, so switching to JSON
-     * shows the whole entry and saving from the form never drops one.
-     * @param base - the stored entry, if the editor was opened from one.
-     * @param d - the draft holding the form fields.
+     * Build the entry the form describes. Every field the form has no input for
+     * (type, startupTimeoutMs, reconnect, …) comes back untouched and in place,
+     * so switching to JSON shows the whole entry and a save never drops one.
+     *
+     * The transport decides which fields apply: a stdio entry keeps
+     * command/args and drops the HTTP ones, and a Streamable HTTP entry does the
+     * reverse, so a flip between them cannot store a mixed entry.
+     * @param d - the draft: `base` holds the stored entry, the rest the form.
      */
-    function mergeForm(base, d) {
-      const source = base && typeof base === 'object' && !Array.isArray(base) ? base : {};
+    function formEntry(d) {
+      const source = d.base && typeof d.base === 'object' && !Array.isArray(d.base) ? d.base : {};
       const entry = { ...source };
-      if (entry.transport === undefined) entry.transport = 'streamable-http';
-      const url = (d.url || '').trim();
-      if (url) entry.url = url; else delete entry.url;
-      const headers = parseHeaders(d.headersText);
-      if (Object.keys(headers).length > 0) entry.headers = headers; else delete entry.headers;
-      entry.enabled = !!d.enabled;
+      const transport = d.transport || entry.transport || 'streamable-http';
+      entry.transport = transport;
+      if (transport === 'stdio') {
+        delete entry.url;
+        delete entry.headers;
+        if ('command' in d) {
+          const command = String(d.command || '').trim();
+          if (command) entry.command = command; else delete entry.command;
+        }
+        if ('argsText' in d) {
+          const args = String(d.argsText || '').split('\n').map(line => line.trim()).filter(Boolean);
+          if (args.length > 0) entry.args = args; else delete entry.args;
+        }
+      } else {
+        delete entry.command;
+        delete entry.args;
+        delete entry.env;
+        delete entry.cwd;
+        if ('url' in d) {
+          const url = String(d.url || '').trim();
+          if (url) entry.url = url; else delete entry.url;
+        }
+        if ('headersText' in d) {
+          const headers = parseHeaders(d.headersText);
+          if (Object.keys(headers).length > 0) entry.headers = headers; else delete entry.headers;
+        }
+      }
+      if ('enabled' in d) entry.enabled = !!d.enabled;
+      if ('timeoutText' in d) {
+        const raw = String(d.timeoutText || '').trim();
+        const timeout = Number(raw);
+        if (raw && Number.isFinite(timeout) && timeout > 0) entry.toolCallTimeoutMs = timeout;
+        else delete entry.toolCallTimeoutMs;
+      }
       return entry;
     }
 
@@ -487,7 +554,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         const { name, raw } = resolveSource(d, t);
         return { name, entry: normalizeEntry(raw, t, { faithful: true }) };
       }
-      const entry = mergeForm(d.base, d);
+      const entry = formEntry(d);
       if (!entry.url && entry.transport !== 'stdio') throw new Error(t('invalidUrl'));
       return { name: (d.name || '').trim(), entry };
     }
@@ -778,32 +845,48 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         } finally { setBusy(null); }
       }
 
-      /** The entry a new server starts from; the form only owns a few fields. */
+      /** The entry a new server starts from. */
       function blankEntry() {
         return { transport: 'streamable-http', enabled: true };
       }
 
       /**
-       * One editor state for both Add and Edit: the form fields, and the whole
-       * entry as JSON so fields the form has no input for stay visible.
+       * Read a complete entry into the form fields, keeping the draft's own
+       * state (name, tab, advanced, …).
+       * @param current - the draft fields to keep.
+       * @param entry - the entry to read; it also becomes the form's base, so
+       *   the fields the form does not own survive the next save.
+       */
+      function draftFromEntry(current, entry) {
+        return {
+          ...current,
+          transport: entry.transport === 'stdio' ? 'stdio' : 'streamable-http',
+          url: entry.url || '',
+          command: entry.command || '',
+          argsText: Array.isArray(entry.args) ? entry.args.join('\n') : '',
+          timeoutText: entry.toolCallTimeoutMs === undefined ? '' : String(entry.toolCallTimeoutMs),
+          headersText: headersToText(entry.headers),
+          enabled: entry.enabled !== false,
+          base: entry,
+          mode: 'form',
+          jsonError: null,
+        };
+      }
+
+      /**
+       * One editor state for Add and Edit; `tab` says which pane is showing.
        * @param name - config key, empty while adding.
        * @param entry - the complete entry the editor starts from.
        * @param isNew - whether saving creates the server.
        */
       function draftOf(name, entry, isNew) {
-        return {
+        return draftFromEntry({
           name,
           isNew,
-          url: entry.url || '',
-          headersText: headersToText(entry.headers),
-          enabled: entry.enabled !== false,
-          // The entry itself: a form save merges into it, so `type`,
-          // `toolCallTimeoutMs`, `reconnect`, … survive untouched.
-          base: entry,
+          tab: 'form',
+          advanced: false,
           jsonText: JSON.stringify(entry, null, 2),
-          mode: 'form',
-          jsonError: null,
-        };
+        }, entry);
       }
 
       function openEdit(name) {
@@ -841,8 +924,60 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           } catch { /* the inline JSON error already reports it */ }
         }
         const next = { ...draft, ...patch, base, mode: 'form', jsonError: null };
-        next.jsonText = JSON.stringify(mergeForm(base, next), null, 2);
+        next.base = formEntry(next);
+        next.jsonText = JSON.stringify(next.base, null, 2);
         setDraft(next);
+      }
+
+      /**
+       * Switch the editor pane. The JSON is rebuilt from the form on the way
+       * in; coming back, whatever parses is applied to the form again. JSON
+       * that does not parse stays on screen but leaves the form in charge, so
+       * a save cannot be blocked by text the form already reflects.
+       * @param tab - 'form' or 'json'.
+       */
+      function showTab(tab) {
+        if (!draft || draft.tab === tab) return;
+        if (tab === 'json') {
+          const base = formEntry(draft);
+          setDraft({ ...draft, tab: 'json', base, mode: 'form', jsonText: JSON.stringify(base, null, 2), jsonError: null });
+          return;
+        }
+        try {
+          const { entry, name, flattened } = parseJsonEntry(draft.jsonText);
+          setDraft({
+            ...draftFromEntry(draft, entry),
+            tab: 'form',
+            name: draft.isNew && !draft.name && name ? name : draft.name,
+            jsonText: flattened ? JSON.stringify(entry, null, 2) : draft.jsonText,
+          });
+        } catch (e) {
+          setDraft({ ...draft, tab: 'form', mode: 'form', jsonError: (e && e.message) || t('jsonInvalid') });
+        }
+      }
+
+      /**
+       * Parse the JSON pane into one entry, accepting the `mcpServers` envelope
+       * for a single server.
+       * @param text - the JSON text.
+       * @returns the entry, the name a pasted envelope carries, and whether it
+       *   came from an envelope.
+       * @throws when the text is not JSON, not an object, or an envelope with
+       *   several servers (the batch importer owns that case).
+       */
+      function parseJsonEntry(text) {
+        let parsed;
+        try {
+          parsed = JSON.parse(text);
+        } catch (e) {
+          throw new Error((e && e.message) || t('jsonInvalid'));
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(t('jsonInvalid'));
+        const split = splitServers(parsed, t);
+        if (!split.map) return { entry: parsed, name: undefined, flattened: false };
+        const keys = Object.keys(split.map);
+        if (keys.length !== 1) throw new Error(t('pickServer') + ': ' + keys.join(', '));
+        return { entry: normalizeEntry(split.map[keys[0]], t, { faithful: true }), name: keys[0], flattened: true };
       }
 
       /**
@@ -853,44 +988,20 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
       function applyJson(text) {
         if (!draft) return;
         const source = text === undefined ? draft.jsonText : text;
-        const fail = (message) => setDraft({ ...draft, jsonText: source, mode: 'json', jsonError: message });
+        const keep = (message) => setDraft({ ...draft, jsonText: source, mode: 'json', jsonError: message });
         let parsed;
         try {
-          parsed = JSON.parse(source);
+          parsed = parseJsonEntry(source);
         } catch (e) {
-          return fail((e && e.message) || t('jsonInvalid'));
+          return keep((e && e.message) || t('jsonInvalid'));
         }
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail(t('jsonInvalid'));
-
-        // A pasted `mcpServers` envelope is accepted for one entry; several of
-        // them belong in the batch importer, which this names.
-        let entry = parsed;
-        let name = draft.name;
-        let flattened = false;
-        try {
-          const split = splitServers(parsed, t);
-          if (split.map) {
-            const keys = Object.keys(split.map);
-            if (keys.length !== 1) return fail(t('pickServer') + ': ' + keys.join(', '));
-            name = draft.name || keys[0];
-            entry = normalizeEntry(split.map[keys[0]], t, { faithful: true });
-            flattened = true;
-          }
-        } catch (e) {
-          return fail((e && e.message) || t('jsonInvalid'));
-        }
+        const { entry, name, flattened } = parsed;
 
         setDraft({
-          ...draft,
-          jsonText: flattened ? JSON.stringify(entry, null, 2) : source,
-          base: entry,
+          ...draftFromEntry(draft, entry),
           // A pasted entry may carry its own name; keep a typed one.
-          name: draft.isNew && !draft.name && typeof entry.name === 'string' ? entry.name : name,
-          url: typeof entry.url === 'string' ? entry.url : '',
-          headersText: headersToText(entry.headers),
-          enabled: entry.enabled !== false,
-          mode: 'form',
-          jsonError: null,
+          name: draft.isNew && !draft.name && (name || typeof entry.name === 'string') ? (name || entry.name) : draft.name,
+          jsonText: flattened ? JSON.stringify(entry, null, 2) : source,
         });
       }
 
@@ -1088,57 +1199,122 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         );
       });
 
+      /** One labelled control with its optional hint. */
+      function field(label, control, hint) {
+        return h('div', { className: 'cmm-field' },
+          h('span', { className: 'cmm-label' }, label),
+          control,
+          hint ? h('span', { className: 'cmm-hint' }, hint) : null,
+        );
+      }
+
       /**
-       * The Add/Edit body: the main fields, then the whole entry as JSON.
-       *
-       * Both panes are always shown. The form edits only the fields a user
-       * usually touches; everything else (type, toolCallTimeoutMs, reconnect,
-       * command/args/env for stdio, …) is visible and editable in the JSON
-       * directly below, so no stored field is ever out of sight.
+       * The form pane: the fields someone usually edits, then the advanced
+       * block. Everything the form does not own is named under it and lives in
+       * the JSON pane, so nothing stored is out of sight.
+       * @param d - the editor draft.
+       */
+      function formPanel(d) {
+        const stdio = d.transport === 'stdio';
+        const extras = hiddenFields(d.base);
+        const headerCount = Object.keys(parseHeaders(d.headersText)).length;
+        const advancedMeta = [
+          !stdio && headerCount > 0 ? t('headers') + ' ' + headerCount : '',
+          d.timeoutText ? t('timeout') + ' ' + d.timeoutText : '',
+        ].filter(Boolean).join(' · ');
+        return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
+          h('div', { className: 'cmm-grid' },
+            field(t('name'),
+              h('input', { className: 'cmm-input', value: d.name, disabled: !d.isNew, placeholder: 'my-server', onChange: e => setDraft({ ...d, name: e.target.value }) })),
+            field(t('transport'),
+              h('select', {
+                className: 'cmm-select',
+                value: d.transport,
+                onChange: e => updateForm({ transport: e.target.value }),
+              },
+                h('option', { value: 'streamable-http' }, t('transportHttp')),
+                h('option', { value: 'stdio' }, t('transportStdio')),
+              )),
+          ),
+          stdio
+            ? field(t('command'),
+                h('input', { className: 'cmm-input', value: d.command, placeholder: 'npx', onChange: e => updateForm({ command: e.target.value }) }))
+            : field(t('url'),
+                h('input', { className: 'cmm-input', value: d.url, placeholder: 'http://127.0.0.1:3000/mcp', onChange: e => updateForm({ url: e.target.value }) })),
+          stdio
+            ? field(t('args'),
+                h('textarea', { className: 'cmm-input cmm-code', value: d.argsText, rows: 3, spellCheck: false, onChange: e => updateForm({ argsText: e.target.value }) }),
+                t('argsHint'))
+            : null,
+          h('div', { className: 'cmm-switchRow' },
+            h('span', { className: 'cmm-switchText' },
+              h('span', { className: 'cmm-switchTitle' }, t('enabled')),
+              h('span', { className: 'cmm-hint' }, t('enabledHint')),
+            ),
+            h(Toggle, { checked: !!d.enabled, onChange: v => updateForm({ enabled: v }) }),
+          ),
+          h('div', null,
+            h('button', {
+              type: 'button',
+              className: 'cmm-advToggle',
+              'aria-expanded': !!d.advanced,
+              onClick: () => setDraft({ ...d, advanced: !d.advanced }),
+            },
+              h('span', null, t('advanced')),
+              advancedMeta ? h('span', { className: 'cmm-advMeta' }, advancedMeta) : null,
+              h('span', { className: 'cmm-advGlyph' }, d.advanced ? '▾' : '▸'),
+            ),
+            d.advanced
+              ? h('div', { className: 'cmm-advBody' },
+                  stdio
+                    ? null
+                    : field(t('headers'),
+                        h('textarea', { className: 'cmm-input', value: d.headersText, rows: 4, spellCheck: false, placeholder: 'Authorization: Bearer ...', onChange: e => updateForm({ headersText: e.target.value }) }),
+                        t('headersHint')),
+                  field(t('timeout'),
+                    h('input', { className: 'cmm-input', value: d.timeoutText, inputMode: 'numeric', placeholder: '30000', onChange: e => updateForm({ timeoutText: e.target.value }) }),
+                    t('timeoutHint')),
+                )
+              : null,
+          ),
+          extras.length ? h('span', { className: 'cmm-hint' }, t('extrasKept') + extras.join(', ')) : null,
+        );
+      }
+
+      /** The JSON pane: the complete entry, editable. */
+      function jsonPanel(d) {
+        return h('div', { className: 'cmm-field' },
+          h('span', { className: 'cmm-label' }, t('jsonAll')),
+          h('textarea', {
+            className: 'cmm-input cmm-code',
+            value: d.jsonText,
+            rows: 16,
+            spellCheck: false,
+            onChange: e => setDraft({ ...d, jsonText: e.target.value, mode: 'json', jsonError: null }),
+            onBlur: () => applyJson(),
+          }),
+          h('span', { className: 'cmm-hint' }, t('jsonHint')),
+          d.jsonError ? h('p', { className: 'cmm-msg cmm-msg--error', role: 'alert' }, d.jsonError) : null,
+        );
+      }
+
+      /**
+       * The Add/Edit body: a Form/JSON tab bar over the two panes.
        * @param d - the editor draft.
        */
       function editorFields(d) {
-        const stdio = (d.base && d.base.transport) === 'stdio';
-        // Fields the form has no input for: name them, so an edit in the form
-        // does not look like it owns the whole entry.
-        const extras = hiddenFields(d.base);
+        const tab = (id, label) => h('button', {
+          type: 'button',
+          className: 'cmm-tab' + (d.tab === id ? ' cmm-tab--on' : ''),
+          'aria-pressed': d.tab === id,
+          onClick: () => showTab(id),
+        }, label);
         return h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
-          h('div', { className: 'cmm-field' },
-            h('span', { className: 'cmm-label' }, t('name')),
-            h('input', { className: 'cmm-input', value: d.name, disabled: !d.isNew, placeholder: 'my-server', onChange: e => setDraft({ ...d, name: e.target.value }) }),
+          h('div', { className: 'cmm-tabs', role: 'tablist' },
+            tab('form', t('tabForm')),
+            tab('json', t('tabJson')),
           ),
-          stdio
-            ? h('span', { className: 'cmm-hint' }, t('stdioHint'))
-            : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 14 } },
-                h('div', { className: 'cmm-field' },
-                  h('span', { className: 'cmm-label' }, t('url')),
-                  h('input', { className: 'cmm-input', value: d.url, placeholder: 'http://127.0.0.1:3000/mcp', onChange: e => updateForm({ url: e.target.value }) }),
-                ),
-                h('div', { className: 'cmm-field' },
-                  h('span', { className: 'cmm-label' }, t('headers')),
-                  h('textarea', { className: 'cmm-input', value: d.headersText, rows: 4, spellCheck: false, placeholder: 'Authorization: Bearer ...', onChange: e => updateForm({ headersText: e.target.value }) }),
-                  h('span', { className: 'cmm-hint' }, t('headersHint')),
-                ),
-              ),
-          h('label', { className: 'cmm-check' },
-            h('input', { type: 'checkbox', checked: !!d.enabled, onChange: e => updateForm({ enabled: e.target.checked }) }),
-            t('enabled'),
-          ),
-          h('span', { className: 'cmm-hint' },
-            t('formHint') + (extras.length ? ' ' + t('extrasKept') + extras.join(', ') : '')),
-          h('div', { className: 'cmm-field' },
-            h('span', { className: 'cmm-label' }, t('jsonAll')),
-            h('textarea', {
-              className: 'cmm-input cmm-code',
-              value: d.jsonText,
-              rows: 12,
-              spellCheck: false,
-              onChange: e => setDraft({ ...d, jsonText: e.target.value, mode: 'json', jsonError: null }),
-              onBlur: () => applyJson(),
-            }),
-            h('span', { className: 'cmm-hint' }, t('jsonHint')),
-            d.jsonError ? h('p', { className: 'cmm-msg cmm-msg--error', role: 'alert' }, d.jsonError) : null,
-          ),
+          d.tab === 'json' ? jsonPanel(d) : formPanel(d),
         );
       }
 
@@ -1165,6 +1341,7 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
                 h('button', { key: 'save', type: 'button', className: 'cmm-btn cmm-btn--primary', disabled: busy === 'save', onClick: doSave }, busy === 'save' ? t('saving') : t('save')),
               ],
             },
+            h('p', { className: 'cmm-hint' }, modal.isNew ? t('createHint') : t('editHint')),
             message && message.kind === 'error' ? h('p', { className: 'cmm-msg cmm-msg--error', role: 'alert' }, message.text) : null,
             draft ? editorFields(draft) : null,
           )

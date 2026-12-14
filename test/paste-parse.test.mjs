@@ -31,13 +31,13 @@ const extracted = [
   slice('    /** Transport names accepted', '    function parseImport(text, t)'),
   slice('    function parseImport(text, t)', '    function unwrapQuotes(value) {'),
   slice('    function unwrapQuotes(value) {', '    function statusInfo('),
-  'export { splitServers, resolveSource, normalizeEntry, buildEntry, mergeForm, hiddenFields, parseImport, parseHeaders, headersToText };',
+  'export { splitServers, resolveSource, normalizeEntry, buildEntry, formEntry, hiddenFields, parseImport, parseHeaders, headersToText };',
 ].join('\n');
 
 const dir = mkdtempSync(join(tmpdir(), 'cmm-test-'));
 const modPath = join(dir, 'extracted.mjs');
 writeFileSync(modPath, extracted, 'utf8');
-const { buildEntry, mergeForm, hiddenFields, parseImport, resolveSource } = await import(pathToFileURL(modPath).href);
+const { buildEntry, formEntry, hiddenFields, parseImport, resolveSource } = await import(pathToFileURL(modPath).href);
 rmSync(dir, { recursive: true, force: true });
 
 const t = key => key;
@@ -200,7 +200,7 @@ ok('form save keeps the fields the form has no input for', () => {
 });
 
 ok('switching to JSON shows the whole entry, in stored order', () => {
-  const json = mergeForm(stored, { url: stored.url, headersText: 'Authorization: Bearer abc', enabled: true });
+  const json = formEntry({ base: stored, url: stored.url, headersText: 'Authorization: Bearer abc', enabled: true });
   assert.deepEqual(Object.keys(json), ['transport', 'type', 'url', 'headers', 'enabled', 'toolCallTimeoutMs', 'reconnect', 'startupTimeoutMs']);
   assert.equal(json.toolCallTimeoutMs, 120000);
 });
@@ -213,7 +213,7 @@ ok('a save from the JSON view stores what the view showed', () => {
 });
 
 ok('the form names the fields it cannot show', () => {
-  assert.deepEqual(hiddenFields(stored), ['type', 'toolCallTimeoutMs', 'reconnect', 'startupTimeoutMs']);
+  assert.deepEqual(hiddenFields(stored), ['type', 'reconnect', 'startupTimeoutMs']);
   assert.deepEqual(hiddenFields(undefined), []);
 });
 
