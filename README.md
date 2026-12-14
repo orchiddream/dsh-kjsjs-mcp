@@ -10,7 +10,7 @@ Add it to a DSH profile as a bundle, then install and restart DSH:
 
 ```json
 {
-  "dependencies": { "dsh-kjsjs-mcp": "^1.0.1" },
+  "dependencies": { "dsh-kjsjs-mcp": "^1.4.2" },
   "dsh": { "profile": { "bundles": ["dsh-kjsjs-mcp"] } }
 }
 ```

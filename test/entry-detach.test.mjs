@@ -10,7 +10,7 @@
  * Run: node test/entry-detach.test.mjs
  */
 import assert from 'node:assert/strict';
-import { Config, detach } from '../custom-mcp-manager/index.js';
+import { Config, detach } from '../index.js';
 
 let passed = 0;
 const ok = (label, fn) => { fn(); passed += 1; console.log('  ok  ' + label); };

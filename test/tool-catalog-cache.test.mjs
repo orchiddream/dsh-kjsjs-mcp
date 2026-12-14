@@ -17,7 +17,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   apply, CATALOG_VERSION, catalogFilePath, catalogIsStale, parseCatalog, serializeCatalog,
-} from '../custom-mcp-manager/index.js';
+} from '../index.js';
 
 let passed = 0;
 const ok = async (label, fn) => { await fn(); passed += 1; console.log('  ok  ' + label); };

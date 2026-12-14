@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const SRC = new URL('../custom-mcp-manager/client.js', import.meta.url);
+const SRC = new URL('../client.js', import.meta.url);
 const src = readFileSync(SRC, 'utf8');
 
 function slice(startMarker, endMarker) {
@@ -26,7 +26,7 @@ function slice(startMarker, endMarker) {
 
 const nameRe = src.split('\n').find(line => /^\s*const NAME_RE/.test(line));
 const extracted = [
-  '// sliced verbatim from custom-mcp-manager/client.js',
+  '// sliced verbatim from client.js',
   nameRe,
   slice('    /** Transport names accepted', '    function parseImport(text, t)'),
   slice('    function parseImport(text, t)', '    function unwrapQuotes(value) {'),

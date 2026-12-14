@@ -9,7 +9,7 @@
  * Run: node test/tool-catalog.test.mjs
  */
 import assert from 'node:assert/strict';
-import { isLoopback, parseMcpBody } from '../custom-mcp-manager/index.js';
+import { isLoopback, parseMcpBody } from '../index.js';
 
 let passed = 0;
 const ok = (label, fn) => { fn(); passed += 1; console.log('  ok  ' + label); };

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const SRC = new URL('../custom-mcp-manager/client.js', import.meta.url);
+const SRC = new URL('../client.js', import.meta.url);
 const src = readFileSync(SRC, 'utf8');
 
 const TOOLS = [
