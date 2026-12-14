@@ -78,8 +78,8 @@ const transportSelect = modal => nodes(modalBody(modal), node => node.type === '
 const enabledSwitch = modal => nodes(modalBody(modal), node => typeof node.type === 'function' && node.type.name === 'Toggle')[0];
 
 const activeTab = (modal) => {
-  const tabs = nodes(modalBody(modal), node => node.type === 'button' && typeof node.props.className === 'string' && node.props.className.indexOf('cmm-tab ') === 0);
-  return tabs.filter(node => node.props.className.indexOf('cmm-tab--on') >= 0).map(textOf);
+  const tabs = nodes(modalBody(modal), node => node.type === 'button' && node.props && node.props['aria-selected'] === true);
+  return tabs.map(textOf);
 };
 
 await ok('Edit opens on the Form tab with the main fields', async () => {
