@@ -144,15 +144,49 @@ export async function mountSection(spec = {}) {
   const { React, render } = createReact();
   const plugin = loadPlugin(React);
   const registrations = [];
+  const decorations = [];
+  const issuedCommands = [];
+  const liveSession = {
+    async command(line) {
+      issuedCommands.push(line);
+      return { ok: true, value: { matched: true } };
+    },
+  };
   const ctx = {
-    effect: () => () => {},
+    /** Run the registration the way Cordis would, and keep its disposer. */
+    effect(fn) {
+      const dispose = fn();
+      return typeof dispose === 'function' ? dispose : () => {};
+    },
     locale: { register() {}, bind: () => key => 'T:' + key },
     slots: {
       inject(key, callback) { callback(); },
       register(registration, component) { registrations.push({ spec: registration, component }); return () => {}; },
     },
-    remote: { settings: {}, mcpManager: {} },
+    commandUi: {
+      register() { return () => {}; },
+      decorate(decoration) { decorations.push(decoration); return () => {}; },
+      dismiss() {},
+    },
+    sessions: { binding() { return { session: liveSession }; } },
+    remote: {
+      settings: {
+        async describe() {
+          return {
+            namespaces: [{
+              ns: 'custom-mcp-manager',
+              revision: 1,
+              schema: { properties: { servers: {} } },
+              value: { servers },
+            }],
+          };
+        },
+        async mutate() { return { ok: true, value: {} }; },
+      },
+      mcpManager: {},
+    },
   };
+  ctx.inject = (deps, callback) => { callback(ctx); return () => {}; };
   plugin.apply(ctx);
   const section = registrations.find(entry => entry.spec.name === 'settings.section');
   assert.ok(section, 'the settings section is registered');
@@ -185,5 +219,5 @@ export async function mountSection(spec = {}) {
 
   const props = { ops, t: key => 'T:' + key };
   const tree = await render(section.component, props);
-  return { tree, render: () => render(section.component, props), ops, calls, servers };
+  return { tree, render: () => render(section.component, props), ops, calls, servers, decorations, issuedCommands };
 }

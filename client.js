@@ -1478,6 +1478,46 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         } catch (error) {
           if (typeof console !== 'undefined') console.warn('[dsh-kjsjs-mcp] cannot add the sidebar entry', error);
         }
+
+        // `/mcp` opens a picker over the enabled servers. The picker is a
+        // decoration on the host command, so the keyboard path (`/mcp <name>`)
+        // and the menu share one handler; picking a row submits the completed
+        // line back through the session's command channel.
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['commandUi', 'sessions'], (scope) => {
+            scope.effect(() => scope.commandUi.decorate({
+              name: 'mcp',
+              available: () => true,
+              ui: {
+                kind: 'popupSelect',
+                options: async () => {
+                  const config = await ops.loadConfig();
+                  const servers = config.servers || {};
+                  return Object.keys(servers)
+                    .filter(name => (servers[name] || {}).enabled !== false)
+                    .sort((left, right) => left.localeCompare(right))
+                    .map((name) => {
+                      const entry = servers[name] || {};
+                      return {
+                        id: name,
+                        label: name,
+                        detail: [entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP', entry.url || entry.command || '']
+                          .filter(Boolean)
+                          .join(' · '),
+                      };
+                    });
+                },
+                onSelect: async (option, session) => {
+                  const live = scope.sessions.binding(session.sessionId)?.session;
+                  if (live === undefined) throw new Error('这个会话还没有就绪');
+                  const result = await live.command('/mcp ' + option.id);
+                  if (!result.ok) throw new Error(result.error.message);
+                  if (!result.value.matched) throw new Error('当前 Host 没有 /mcp 命令');
+                },
+              },
+            }), 'custom-mcp: /mcp picker');
+          });
+        }
       },
     };
   },
