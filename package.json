@@ -1,6 +1,6 @@
 {
   "name": "dsh-kjsjs-mcp",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Manage custom MCP servers over Streamable HTTP: add, edit, test, enable, disable, restart, and remove servers from Settings.",
   "license": "MIT",
   "repository": {

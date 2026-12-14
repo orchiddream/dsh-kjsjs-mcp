@@ -1639,14 +1639,37 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
         const serverRows = async () => {
           const config = await ops.loadConfig();
           const servers = config.servers || {};
-          return Object.keys(servers)
+          const rows = Object.keys(servers)
             .filter(name => (servers[name] || {}).enabled !== false)
-            .sort((left, right) => left.localeCompare(right))
             .map((name) => {
               const entry = servers[name] || {};
-              const transport = entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP';
-              return { name, detail: [transport, endpointOf(entry)].filter(Boolean).join(' · ') };
+              return {
+                name,
+                transport: entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP',
+                endpoint: endpointOf(entry),
+              };
             });
+          // Servers owned elsewhere are referenceable too: the reference is only
+          // text the model receives, and their tools are already mounted. A
+          // disabled composition row is not loaded, so it is left out.
+          const seen = new Set(rows.map(row => row.name));
+          let external = [];
+          try { external = await ops.external(); } catch { /* the report is optional here */ }
+          for (const row of external) {
+            if (!row || row.enabled === false || seen.has(row.name)) continue;
+            seen.add(row.name);
+            rows.push({
+              name: row.name,
+              transport: row.transport === 'stdio' ? 'stdio' : (row.transport === 'streamable-http' ? 'Streamable HTTP' : ''),
+              endpoint: row.endpoint || '',
+            });
+          }
+          return rows
+            .sort((left, right) => left.name.localeCompare(right.name))
+            .map(row => ({
+              name: row.name,
+              detail: [row.transport, row.endpoint].filter(Boolean).join(' · ') || '其他来源',
+            }));
         };
         const referenceFor = name => ({ source: 'mcp', ref: name, label: name, clipboardText: '@' + name });
         const codec = {
@@ -1654,9 +1677,19 @@ textarea.cmm-code{font-family:var(--ds-font-family-code,ui-monospace,SFMono-Regu
           serialize: async (ref) => {
             const config = await ops.loadConfig();
             const entry = (config.servers || {})[ref];
-            if (entry === undefined) return 'MCP 服务器 ' + ref;
-            const transport = entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP';
-            return 'MCP 服务器 ' + ref + '（' + transport + '）';
+            if (entry !== undefined) {
+              const transport = entry.transport === 'stdio' ? 'stdio' : 'Streamable HTTP';
+              return 'MCP 服务器 ' + ref + '（' + transport + '）';
+            }
+            // A reference can name a server owned elsewhere; its transport comes
+            // from the read-only report when the report knows one.
+            let label = '';
+            try {
+              const row = (await ops.external()).find(item => item && item.name === ref);
+              if (row && row.transport === 'stdio') label = 'stdio';
+              else if (row && row.transport === 'streamable-http') label = 'Streamable HTTP';
+            } catch { /* fall through to the bare name */ }
+            return label ? 'MCP 服务器 ' + ref + '（' + label + '）' : 'MCP 服务器 ' + ref;
           },
         };
         ctx.effect(() => ctx.inputTriggers.registerSource({

@@ -73,12 +73,13 @@ export function createReact() {
 }
 
 /** Evaluate the bundle and return its plugin definition. */
-export function loadPlugin(React) {
+export function loadPlugin(React, globals = {}) {
   let captured = null;
   const sandbox = {
     console,
     setTimeout,
     clearTimeout,
+    ...globals,
     window: {
       __ModuleLoader__: {
         load(def) { captured = def; },
@@ -144,7 +145,15 @@ export const tabButton = (root, text) => nodes(root, node => node.type === 'butt
  */
 export async function mountSection(spec = {}) {
   const { React, render } = createReact();
-  const plugin = loadPlugin(React);
+  // The composer sources are registered by apply with its own ops, so the
+  // read-only report has to answer through the sandbox's fetch as well.
+  const fetchStub = async (url) => {
+    if (String(url).split('?')[0] === '/dsh-kjsjs-mcp/external') {
+      return { ok: true, status: 200, json: async () => ({ servers: spec.externalServers || [] }) };
+    }
+    throw new Error('unexpected fetch: ' + url);
+  };
+  const plugin = loadPlugin(React, { fetch: fetchStub });
   const registrations = [];
   const decorations = [];
   const issuedCommands = [];

@@ -90,4 +90,36 @@ await ok('the plugin declares only the services its client half uses', async () 
   assert.equal(view.plugin.inject.includes('sessions'), false);
 });
 
+const withExternal = await mountSection({
+  servers: { own: httpServer },
+  views: [],
+  externalServers: [
+    { name: 'dbx', source: 'composition', transport: 'stdio', endpoint: 'C:\\bin\\dbx-mcp.exe', enabled: true, configured: false, status: null, tools: [] },
+    { name: 'itom', source: 'manager', transport: 'streamable-http', endpoint: 'http://1.95.61.129:8078/mcp', enabled: true, configured: false, status: { state: 'connected' }, tools: [] },
+    { name: 'offrow', source: 'composition', transport: 'stdio', endpoint: 'x', enabled: false, configured: false, status: null, tools: [] },
+  ],
+});
+const slash2 = withExternal.sources.find(entry => entry.trigger === '/');
+const at2 = withExternal.sources.find(entry => entry.trigger === '@');
+
+await ok('/mc lists servers owned elsewhere alongside the plugin ones', async () => {
+  const rows = await slash2.candidates({ sessionId: 's1' }, request('mcp'));
+  assert.equal(rows.map(row => row.name).join(','), 'mcp:dbx,mcp:itom,mcp:own');
+  const detail = Object.fromEntries(rows.map(row => [row.label, row.description]));
+  assert.equal(detail.dbx, 'stdio · C:\\bin\\dbx-mcp.exe');
+  assert.equal(detail.itom, 'Streamable HTTP · http://1.95.61.129:8078/mcp');
+  assert.equal(detail.own, 'Streamable HTTP · http://h/mcp');
+});
+
+await ok('@ lists them too and leaves switched-off rows out', async () => {
+  const rows = await at2.candidates({ sessionId: 's1' }, request(''));
+  assert.equal(rows.map(row => row.name).join(','), 'dbx,itom,own');
+});
+
+await ok('a reference to a server owned elsewhere still carries its transport', async () => {
+  assert.equal(await at2.codec.serialize('dbx'), 'MCP 服务器 dbx（stdio）');
+  assert.equal(await at2.codec.serialize('itom'), 'MCP 服务器 itom（Streamable HTTP）');
+  assert.equal(await at2.codec.serialize('nope'), 'MCP 服务器 nope');
+});
+
 console.log('\n' + passed + ' assertions passed');
